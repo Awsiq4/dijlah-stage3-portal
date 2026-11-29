@@ -7,6 +7,8 @@ import {Empty, PageHeading, Status} from "@/components/UI";
 import {usePortal} from "@/lib/storage";
 import {getSubject} from "@/lib/seed";
 import {studentWeek} from "@/lib/student-week";
+import {midtermSubjectLabel} from "@/lib/midterms";
+import type {Exam, PortalData} from "@/lib/types";
 
 const LABELS = {assignment: "واجب", quiz: "كويز", midterm: "امتحان المد", exam: "امتحان", schedule: "الجدول"};
 const STATUS: Record<string, string> = {
@@ -16,6 +18,17 @@ const STATUS: Record<string, string> = {
 const formatDay = new Intl.DateTimeFormat("ar-IQ", {weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Baghdad"});
 const formatDate = new Intl.DateTimeFormat("ar-IQ", {day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Baghdad"});
 const asDate = (day: string) => new Date(day + "T12:00:00Z");
+
+// Subject shown under an item. Midterms use the same short names as the exams page,
+// and the subject is left out when it would only repeat the item's title.
+function subjectLabel(data: PortalData, item: {kind: string; title: string; subjectId: string}): string {
+  if (!item.subjectId) return "";
+  const name = getSubject(data, item.subjectId)?.name;
+  const label = item.kind === "midterm"
+    ? midtermSubjectLabel({subjectId: item.subjectId, title: item.title} as Exam, name)
+    : name || item.subjectId;
+  return label === item.title ? "" : label;
+}
 
 export default function ThisWeek() {
   const {data, section, hydrated} = usePortal();
@@ -49,7 +62,7 @@ export default function ThisWeek() {
             {items.map(item => <Link className="list-row student-week-link" key={item.kind + item.id} href={item.href}>
               <div className="grow">
                 <strong>{item.title}</strong>
-                <p className="subtle small">{LABELS[item.kind]}{item.subjectId && " · " + (getSubject(data, item.subjectId)?.name || item.subjectId)}{item.time && <> · <bdi>{item.time}</bdi></>}</p>
+                <p className="subtle small">{LABELS[item.kind]}{subjectLabel(data, item) && " · " + subjectLabel(data, item)}{item.time && <> · <bdi>{item.time}</bdi></>}</p>
               </div>
               {STATUS[item.status] && <Status tone={item.status === "cancelled" ? "danger" : item.status === "moved" ? "warning" : "muted"}>{STATUS[item.status]}</Status>}
               <ArrowUpLeft size={16} aria-hidden/>
