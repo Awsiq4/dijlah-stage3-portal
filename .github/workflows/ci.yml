@@ -43,3 +43,7 @@ jobs:
         run: npm run typecheck
       - name: Production build
         run: npm run build
+      - name: Install Chromium for browser tests
+        run: npx playwright install --with-deps chromium
+      - name: Browser smoke tests (production build, fixture content, fixed clock)
+        run: npm run test:browser

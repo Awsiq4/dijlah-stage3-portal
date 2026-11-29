@@ -20,7 +20,8 @@
     "create:super-admin": "node --experimental-strip-types scripts/create-super-admin.mjs",
     "migrate:seed": "node --experimental-strip-types scripts/migrate-seed-to-db.mjs",
     "verify:schedule:json": "node --experimental-strip-types scripts/verify-schedule-json.mjs",
-    "test:security:postgres": "node --experimental-strip-types --test src/lib/server/content-security-postgres.test.mjs"
+    "test:security:postgres": "node --experimental-strip-types --test src/lib/server/content-security-postgres.test.mjs",
+    "test:browser": "node --test scripts/browser-smoke.mjs"
   },
   "dependencies": {
     "@simplewebauthn/browser": "14.0.0",
@@ -39,6 +40,7 @@
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "pg-mem": "^3.0.14",
+    "playwright": "1.63.0",
     "typescript": "^5.7.0"
   },
   "overrides": {
