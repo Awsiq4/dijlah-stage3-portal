@@ -33,16 +33,18 @@ export function studentWeek(data: Pick<PortalData, "assignments" | "exams" | "sc
       date, status: assignment.status, href: "/assignments#assignment-" + encodeURIComponent(assignment.id)});
   }
 
-  // Daily quizzes, midterms and any other exam for this section that has not started yet.
+  // Daily quizzes, midterms and any other exam for this section during the whole week.
+  // Exams that have already started (or whose day has passed) stay listed, marked "closed".
   for (const exam of data.exams) {
-    if (!exam.sections.includes(section) || !inWeek(exam.date) || exam.date < today) continue;
+    if (!exam.sections.includes(section) || !inWeek(exam.date)) continue;
     const begins = exam.startTime ? Date.parse(exam.date + "T" + exam.startTime + ":00+03:00") : Number.NaN;
-    if (Number.isFinite(begins) && begins < now.getTime()) continue;
+    const over = exam.date < today || (exam.date === today && Number.isFinite(begins) && begins <= now.getTime());
+    const status = over && exam.status !== "cancelled" ? "closed" : exam.status;
     const midterm = isFirstSemesterMidterm(exam);
     const kind = exam.type === "كوز يومي" ? "quiz" : midterm ? "midterm" : "exam";
     const anchor = "#exam-" + encodeURIComponent(exam.id);
     items.push({id: exam.id, kind, title: exam.title, subjectId: exam.subjectId,
-      date: exam.date, time: exam.startTime || undefined, status: exam.status,
+      date: exam.date, time: exam.startTime || undefined, status,
       href: (midterm ? MIDTERM_PATH : "/exams") + anchor});
   }
 
