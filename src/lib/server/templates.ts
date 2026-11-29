@@ -23,6 +23,10 @@ export function renderMessage(event: TgEvent & {title: string; body?: string | n
     }
     case "exam": {
       const subject = event.subjectName?.trim();
+      if (event.priority === "reminder") {
+        text = `⏰ <b>تذكير: عندك امتحان باچر</b>${subject ? "\n📘 المادة: <b>"+esc(subject)+"</b>" : ""}\n📌 <b>${esc(event.title)}</b>\n\n${esc(event.body || "")}\n\n${btn}\n\nبالتوفيق 🍀`;
+        break;
+      }
       const quiz = (event.body || "").includes("النوع: كوز يومي");
       const audience = section ? "\n🎯 "+section.trim() : "\n🎯 الشعب: جميع الشعب";
       text = `${quiz ? "📝 <b>كوز جديد</b>" : "📢 <b>موعد امتحان</b>"}${subject ? "\n📘 المادة: <b>"+esc(subject)+"</b>" : ""}${audience}\n📌 العنوان: <b>${esc(event.title)}</b>\n\n${esc(event.body || "تفاصيل الامتحان في البوابة.")}\n\n${btn}`;
