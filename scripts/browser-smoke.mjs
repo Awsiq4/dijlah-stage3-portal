@@ -92,11 +92,28 @@ test("exams: midterm tab lists the schedule and offers the calendar file", async
   await context.close();
 });
 
-test("subjects and search pages render", async () => {
+test("subjects, search and saved-lectures pages render", async () => {
   const {page, context, errors} = await openPage();
   await visit(page, "/subjects");
   assert.equal(await page.locator(".subject-card").count(), 7);
+  await page.getByRole("link", {name: "بحث في البوابة"}).click();
+  await page.getByRole("searchbox").fill("ميكانيك الكم");
+  await page.getByText("نتيجة").first().waitFor();
+  assert.match(await mainText(page), /المواد .*ميكانيك الكم/);
+  await page.waitForFunction(() => location.search.includes("q="));
+  await visit(page, "/saved");
+  assert.match(await mainText(page), /ماكو محاضرات محفوظة/);
   assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("header fits on a 360px phone", async () => {
+  const {page, context} = await openPage();
+  await page.setViewportSize({width: 360, height: 740});
+  await visit(page, "/");
+  assert.ok(await noOverflow(page), "no horizontal scroll at 360px");
+  const box = await page.getByRole("link", {name: "بحث في البوابة"}).boundingBox();
+  assert.ok(box && box.x >= 0 && box.x + box.width <= 360, "search button visible");
   await context.close();
 });
 
