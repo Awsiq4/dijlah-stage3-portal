@@ -7,6 +7,9 @@ const VERSION = "v1";
 const PAGES = `dj3-pages-${VERSION}`;
 const STATIC = `dj3-static-${VERSION}`;
 const CONTENT = `dj3-content-${VERSION}`;
+// Lecture files a student chose to keep. Never cleared by version upgrades.
+const SAVED = "dj3-saved-lectures";
+const SAVED_HOST = /\.public\.blob\.vercel-storage\.com$/;
 const PRECACHE = ["/", "/schedule", "/exams", "/this-week", "/subjects", "/announcements", "/assignments", "/more"];
 const STATIC_LIMIT = 200;
 
@@ -16,7 +19,7 @@ self.addEventListener("install", event => {
 
 self.addEventListener("activate", event => {
   event.waitUntil(caches.keys()
-    .then(keys => Promise.all(keys.filter(key => key.startsWith("dj3-") && !key.endsWith(VERSION)).map(key => caches.delete(key))))
+    .then(keys => Promise.all(keys.filter(key => key.startsWith("dj3-") && key !== SAVED && !key.endsWith(VERSION)).map(key => caches.delete(key))))
     .then(() => self.clients.claim()));
 });
 
@@ -64,6 +67,18 @@ async function content(request) {
   }
 }
 
+// Lecture files: always the network when online; the student's saved copy
+// (exact URL, ignoring Range headers) only when the network fails.
+async function savedLecture(request) {
+  try {
+    return await fetch(request);
+  } catch (error) {
+    const cached = await (await caches.open(SAVED)).match(request.url);
+    if (cached) return cached;
+    throw error;
+  }
+}
+
 async function staticAsset(request) {
   const cache = await caches.open(STATIC);
   const cached = await cache.match(request);
@@ -80,7 +95,11 @@ self.addEventListener("fetch", event => {
   const {request} = event;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin || isPrivate(url.pathname)) return;
+  if (url.origin !== self.location.origin) {
+    if (SAVED_HOST.test(url.hostname)) event.respondWith(savedLecture(request));
+    return;
+  }
+  if (isPrivate(url.pathname)) return;
   if (url.pathname === "/api/public/content") return event.respondWith(content(request));
   if (request.mode === "navigate") return event.respondWith(networkFirst(request, PAGES, "/"));
   if (isStatic(url.pathname)) return event.respondWith(staticAsset(request));

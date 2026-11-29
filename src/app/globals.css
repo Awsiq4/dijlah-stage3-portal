@@ -833,3 +833,7 @@ hr{border:none;border-top:1px solid var(--border);margin:16px 0}
 /* Offline: saved copy notice */
 .offline-notice{display:flex;align-items:flex-start;gap:10px;margin-bottom:14px;padding:12px 14px;border-radius:var(--radius);background:var(--st-warning-bg);color:var(--st-warning-text);font-size:.8rem;line-height:1.8}
 .offline-notice svg{flex:none;margin-top:3px}
+
+/* Save lecture for offline reading */
+.save-offline{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:14px}
+.save-offline-done{display:inline-flex;align-items:center;gap:6px;color:var(--st-success-text);font-size:.8rem;font-weight:700}

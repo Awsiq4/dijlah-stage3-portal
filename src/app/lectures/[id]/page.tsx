@@ -5,6 +5,7 @@ import {useParams} from "next/navigation";
 import {Download, ExternalLink as ExternalLinkIcon} from "lucide-react";
 import {usePortal} from "@/lib/storage";
 import PdfViewer from "@/components/PdfViewer";
+import SaveOfflineButton from "@/components/SaveOfflineButton";
 import {Empty,PageHeading} from "@/components/UI";
 import {formatDate,getSubject} from "@/lib/seed";
 export default function Lecture() {
@@ -28,6 +29,7 @@ export default function Lecture() {
     <PageHeading title={lecture.title} description={`${summary ? "ملخص" : "المحاضرة " + lecture.number} · آخر تحديث ${formatDate(lecture.updatedAt)}`}/>
     <div className="panel"><div className="panel-body">
       {lecture.description && <p>{lecture.description}</p>}
+      {safeUrl && pdf && <SaveOfflineButton lecture={{id: lecture.id, title: lecture.title, subjectId: lecture.subjectId, url: safeUrl}}/>}
       {safeUrl && pdf ? <PdfViewer src={safeUrl} fileName={lecture.fileName}/> : safeUrl && pptx ?
         <div className="pdf-state">
           <p>📊 عرض PowerPoint — {lecture.fileName || "المحاضرة.pptx"}</p>
