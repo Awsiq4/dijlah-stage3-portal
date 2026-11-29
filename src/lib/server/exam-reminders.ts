@@ -99,7 +99,7 @@ export async function runAndRecordExamReminders(now = new Date(), db: Queryer = 
   }
 }
 
-async function alertOwner(text: string): Promise<void> {
+export async function alertOwner(text: string): Promise<void> {
   if (!/^[1-9][0-9]{0,16}$/.test(BOT_OWNER_ID)) return;
   await sendMessage(Number(BOT_OWNER_ID), text, {parseMode: "HTML"}).catch(() => {});
 }
