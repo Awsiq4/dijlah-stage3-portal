@@ -5,6 +5,8 @@ import {getMe, setWebhook, tgFetch, syncBotCommands} from "@/lib/server/telegram
 import {expectedProductionWebhook,isOfficialProductionWebhook,isKnownProjectPreviewWebhook} from "@/lib/server/telegram-webhook-hosts";
 import {requireAdmin} from "@/lib/server/auth";
 import {publishAndDeliver} from "@/lib/server/notify";
+import {lastReminderRun, sendReminderPreview} from "@/lib/server/exam-reminders";
+import {qOne} from "@/lib/server/db";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +16,7 @@ export async function GET(req: NextRequest) {
   const enabled = telegramServiceEnabled();
   const bot = botConfigured() ? await getMe() : null;
   let stats: unknown = null;
+  let reminders: unknown = null;
   if (dbConfigured()) {
     const [subs, bySection, events, deliveries, recent] = await Promise.all([
       q(`SELECT count(*)::int AS total, count(*) FILTER (WHERE status='active')::int AS active, count(*) FILTER (WHERE status='stopped')::int AS stopped FROM tg_subscribers`),
@@ -23,6 +26,7 @@ export async function GET(req: NextRequest) {
       q(`SELECT id, event_key, type, title, scope, section, priority, created_at FROM tg_events ORDER BY id DESC LIMIT 20`),
     ]);
     stats = {subs: subs[0], bySection, events: events[0], deliveries, recentEvents: recent};
+    reminders = {lastRun: await lastReminderRun().catch(() => null), cronConfigured: Boolean(process.env.CRON_SECRET)};
   }
   return NextResponse.json({
     enabled,
@@ -30,6 +34,7 @@ export async function GET(req: NextRequest) {
     databaseConfigured: dbConfigured(),
     bot: bot?.ok ? {username: bot.result?.username, isBot: bot.result?.is_bot} : bot?.error || null,
     stats,
+    reminders,
     webhook: botConfigured() ? await tgFetch<{url: string; pending_update_count: number; last_error_date?: number}>("getWebhookInfo", {}).then(r => r.ok ? {host: r.result?.url ? new URL(r.result.url).host : null, path: r.result?.url ? new URL(r.result.url).pathname : null, pending: r.result?.pending_update_count ?? 0, lastErrorAt: r.result?.last_error_date ?? null} : null) : null,
   });
 }
@@ -68,6 +73,14 @@ export async function POST(req: NextRequest) {
     });
   }
   if (!telegramServiceEnabled()) return NextResponse.json({error: "service disabled (flag/db/bot missing)"}, {status: 503});
+  if (body?.action === "test-reminder") {
+    // Sent only to the caller's own linked Telegram account; no student is queued.
+    const link = await qOne<{telegram_user_id: number}>(
+      `SELECT telegram_user_id FROM portal_telegram_links WHERE admin_id=$1 AND revoked_at IS NULL`, [admin.id]);
+    if (!link) return NextResponse.json({error: "اربط حسابك بتليجرام أولاً"}, {status: 409});
+    const result = await sendReminderPreview(Number(link.telegram_user_id), new Date(), undefined, PORTAL_BASE_URL);
+    return NextResponse.json(result, {status: result.sent ? 200 : 422});
+  }
   if (body?.action !== "test") return NextResponse.json({error: "unknown action"}, {status: 400});
   const result = await publishAndDeliver({
     type: "test",

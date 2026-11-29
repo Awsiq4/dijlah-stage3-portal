@@ -1,6 +1,8 @@
 import {defaultQueryer, type Queryer} from "./db.ts";
 import {createEvent, drainQueue, type CreateEventInput} from "./notify.ts";
-import {telegramServiceEnabled} from "./flags.ts";
+import {BOT_OWNER_ID, telegramServiceEnabled} from "./flags.ts";
+import {sendMessage} from "./telegram.ts";
+import {renderMessage} from "./templates.ts";
 
 // Evening-before Telegram reminders for exams. A daily cron calls
 // runExamReminders(); each exam/section/date/time gets one event key, so a
@@ -79,3 +81,48 @@ export async function runExamReminders(now = new Date(), db: Queryer = defaultQu
   return {date, events: events.length, created, recipients, delivery};
 }
 
+
+export type ReminderRun = Awaited<ReturnType<typeof runExamReminders>>;
+
+// Cron entry point: runs the reminders, records the outcome in tg_audit so the
+// admin Telegram centre can show the last run, and alerts the owner on failure.
+export async function runAndRecordExamReminders(now = new Date(), db: Queryer = defaultQueryer): Promise<{ok: true; run: ReminderRun} | {ok: false; error: string}> {
+  try {
+    const run = await runExamReminders(now, db);
+    await db.q(`INSERT INTO tg_audit (action, detail) VALUES ($1,$2)`, ["reminders.run", run]).catch(() => {});
+    return {ok: true, run};
+  } catch (err) {
+    const error = err instanceof Error ? err.message.slice(0, 300) : "unknown error";
+    await db.q(`INSERT INTO tg_audit (action, detail) VALUES ($1,$2)`, ["reminders.failed", {date: baghdadTomorrow(now), error}]).catch(() => {});
+    await alertOwner(`⚠️ <b>فشل تشغيل تذكير الامتحانات</b>\nامتحانات يوم ${baghdadTomorrow(now)} ما انرسل تذكيرها.\n\n<code>${error.replace(/[<>&]/g, "")}</code>`);
+    return {ok: false, error};
+  }
+}
+
+async function alertOwner(text: string): Promise<void> {
+  if (!/^[1-9][0-9]{0,16}$/.test(BOT_OWNER_ID)) return;
+  await sendMessage(Number(BOT_OWNER_ID), text, {parseMode: "HTML"}).catch(() => {});
+}
+
+export async function lastReminderRun(db: Queryer = defaultQueryer): Promise<{action: string; detail: unknown; created_at: string} | null> {
+  const rows = await db.q<{action: string; detail: unknown; created_at: string}>(
+    `SELECT action, detail, created_at FROM tg_audit WHERE action IN ('reminders.run','reminders.failed') ORDER BY id DESC LIMIT 1`);
+  return rows[0] ?? null;
+}
+
+// Admin preview: the reminder for the next upcoming exam, rendered exactly as
+// students would get it, sent only to the given chat. Nothing is queued.
+export async function sendReminderPreview(chatId: number, now = new Date(), db: Queryer = defaultQueryer, baseUrl = "https://dj3.top"): Promise<{sent: boolean; exam?: string; reason?: string}> {
+  const today = new Date(now.getTime() + 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const rows = await db.q<ReminderExamRow & {subject_name: string | null}>(
+    `SELECT e.id, e.subject_id, e.title, e.type, e.date, e.start_time, e.room, e.sections, e.status, e.schedule_id, s.name AS subject_name
+     FROM portal_exams e LEFT JOIN portal_subjects s ON s.id = e.subject_id
+     WHERE e.date >= $1 AND e.status <> 'cancelled' AND e.archived_at IS NULL ORDER BY e.date, e.start_time LIMIT 1`, [today]);
+  const exam = rows[0];
+  if (!exam) return {sent: false, reason: "no upcoming exam"};
+  const [event] = reminderEvents([exam], exam.date);
+  if (!event) return {sent: false, reason: "exam has no sections"};
+  const message = renderMessage({...event, subjectName: exam.subject_name}, baseUrl);
+  const res = await sendMessage(chatId, `🧪 <i>تجربة من لوحة الإدارة — هكذا يوصل التذكير للطلبة مساء اليوم السابق.</i>\n\n${message.text}`, {parseMode: "HTML"});
+  return res.ok ? {sent: true, exam: exam.title} : {sent: false, reason: res.error?.description || "telegram error"};
+}

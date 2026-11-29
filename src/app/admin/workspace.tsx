@@ -290,7 +290,8 @@ export function TelegramCenterTab() {
   const [links, setLinks] = useState<Row[] | null>(null);
   const [link, setLink] = useState("");
   const [notice, setNotice] = useState("");
-  const [botStatus, setBotStatus] = useState<{enabled: boolean; webhook?: {host: string | null; path: string | null; pending: number; lastErrorAt: number | null} | null} | null>(null);
+  const [botStatus, setBotStatus] = useState<{enabled: boolean; webhook?: {host: string | null; path: string | null; pending: number; lastErrorAt: number | null} | null; reminders?: ReminderStatus | null} | null>(null);
+  const [reminderBusy, setReminderBusy] = useState(false);
   const [hookBusy, setHookBusy] = useState(false);
 
   const load = useCallback(() => {
@@ -327,6 +328,17 @@ export function TelegramCenterTab() {
     finally { setHookBusy(false); }
   };
 
+  const testReminder = async () => {
+    setReminderBusy(true); setNotice("");
+    try {
+      const res = await fetch("/api/telegram/admin", {method: "POST", headers: WRITE_HEADERS, body: JSON.stringify({action: "test-reminder"})});
+      const result = await res.json().catch(() => ({}));
+      setNotice(res.ok && result.sent ? `✅ وصلك تذكير تجريبي لامتحان «${result.exam}» على تليجرام. ما انرسل شي للطلبة.`
+        : `⚠️ ما انرسل التذكير التجريبي: ${result.error || result.reason || "خطأ غير معروف"}`);
+    } catch { setNotice("⚠️ تعذر الاتصال بالخادم، تحقق من الشبكة ثم أعد المحاولة."); }
+    finally { setReminderBusy(false); }
+  };
+
   return <>
     <div className="panel"><div className="panel-heading"><h2>حالة البوت</h2></div><div className="panel-body">
       <div className="stats">
@@ -347,6 +359,11 @@ export function TelegramCenterTab() {
         <button type="button" className="action-button secondary" onClick={configureWebhook} disabled={hookBusy}><Link2 size={15}/> {hookBusy ? "جارٍ ربط البوت…" : "ربط البوت بالموقع الرسمي"}</button>
       </details>
     </div></div>
+    <div className="panel"><div className="panel-heading"><div><h2>تذكير الامتحانات</h2><p className="subtle small">يومياً الساعة 8 مساءً بتوقيت بغداد لامتحانات اليوم التالي.</p></div></div><div className="panel-body">
+      <ReminderSummary status={botStatus?.reminders}/>
+      <button type="button" className="action-button secondary" onClick={testReminder} disabled={reminderBusy}><Send size={15}/> {reminderBusy ? "جارٍ الإرسال…" : "جرّب التذكير عليّ"}</button>
+      <p className="subtle small" style={{marginTop: 8}}>يرسل تذكير أقرب امتحان لحسابك المربوط فقط، بنفس شكل رسالة الطلبة.</p>
+    </div></div>
     <div className="panel"><div className="panel-heading"><h2>الحسابات المرتبطة بـTelegram</h2></div><div className="panel-body">
       {links === null ? <Empty description="…"/> : links.length ? <div className="stack">{links.map(l => <div className="list-row" key={String(l.id)}>
         <div className="grow"><strong>{String(l.email)}</strong><p className="subtle small">telegram_user_id: {String(l.telegram_user_id)}</p></div>
@@ -356,6 +373,19 @@ export function TelegramCenterTab() {
 }
 
 function SendIcon(){ return <Send size={21}/>; }
+
+type ReminderStatus = {cronConfigured: boolean; lastRun: {action: string; created_at: string; detail: {date?: string; events?: number; created?: number; recipients?: number; error?: string} | null} | null};
+function ReminderSummary({status}: {status?: ReminderStatus | null}) {
+  if (!status) return <p className="subtle small">حالة التذكير غير متاحة.</p>;
+  const run = status.lastRun;
+  const when = run ? new Date(run.created_at).toLocaleString("ar-IQ", {timeZone: "Asia/Baghdad"}) : "";
+  return <div className="stack" style={{gap: 6, marginBottom: 12}}>
+    <p className="subtle small">المهمة اليومية: <Status tone={status.cronConfigured ? "success" : "danger"}>{status.cronConfigured ? "مفعّلة" : "CRON_SECRET غير مضاف"}</Status></p>
+    {!run ? <p className="subtle small">ما اشتغلت بعد.</p>
+      : run.action === "reminders.failed" ? <p className="subtle small"><Status tone="danger">فشل آخر تشغيل</Status> {when} · {run.detail?.error}</p>
+      : <p className="subtle small"><Status tone="success">آخر تشغيل</Status> {when} · امتحانات {run.detail?.date}: {run.detail?.events ?? 0} تذكير، {run.detail?.recipients ?? 0} مستلم</p>}
+  </div>;
+}
 
 // ---------- account section: telegram link for any logged-in publisher ----------
 export function AccountPanel() {

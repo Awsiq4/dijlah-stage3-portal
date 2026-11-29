@@ -1,5 +1,5 @@
 import {NextRequest, NextResponse} from "next/server";
-import {runExamReminders} from "@/lib/server/exam-reminders";
+import {runAndRecordExamReminders} from "@/lib/server/exam-reminders";
 import {dbConfigured, timingSafeEqual, WORKER_SECRET} from "@/lib/server/flags";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +18,6 @@ function authorized(req: NextRequest): boolean {
 export async function GET(req: NextRequest) {
   if (!authorized(req)) return NextResponse.json({error: "forbidden"}, {status: 403});
   if (!dbConfigured()) return NextResponse.json({error: "database not configured"}, {status: 503});
-  const result = await runExamReminders();
-  return NextResponse.json({ok: true, ...result});
+  const result = await runAndRecordExamReminders();
+  return result.ok ? NextResponse.json({ok: true, ...result.run}) : NextResponse.json(result, {status: 500});
 }
