@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap');
-
 :root{
   color-scheme:light;
   --bg:#f3f6fa;
@@ -72,7 +70,7 @@
 html{scroll-behavior:smooth}
 body{
   margin:0;
-  font-family:"Cairo",Tahoma,Arial,sans-serif;
+  font-family:var(--font-cairo),"Cairo",Tahoma,Arial,sans-serif;
   background:var(--bg);
   color:var(--text);
   font-size:14px;
