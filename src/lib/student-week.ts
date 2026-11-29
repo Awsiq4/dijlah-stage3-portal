@@ -1,9 +1,10 @@
 import {assignmentDisplayDay, baghdadToday} from "./assignment-date.ts";
+import {isFirstSemesterMidterm, MIDTERM_PATH} from "./midterms.ts";
 import type {PortalData, Section} from "./types.ts";
 
 type WeekItem = {
   id: string;
-  kind: "assignment" | "quiz" | "schedule";
+  kind: "assignment" | "quiz" | "midterm" | "exam" | "schedule";
   title: string;
   subjectId: string;
   date: string;
@@ -32,13 +33,17 @@ export function studentWeek(data: Pick<PortalData, "assignments" | "exams" | "sc
       date, status: assignment.status, href: "/assignments#assignment-" + encodeURIComponent(assignment.id)});
   }
 
-  for (const quiz of data.exams) {
-    if (quiz.type !== "كوز يومي" || !quiz.sections.includes(section) || !inWeek(quiz.date) || quiz.date < today) continue;
-    const begins = quiz.startTime ? Date.parse(quiz.date + "T" + quiz.startTime + ":00+03:00") : Number.NaN;
+  // Daily quizzes, midterms and any other exam for this section that has not started yet.
+  for (const exam of data.exams) {
+    if (!exam.sections.includes(section) || !inWeek(exam.date) || exam.date < today) continue;
+    const begins = exam.startTime ? Date.parse(exam.date + "T" + exam.startTime + ":00+03:00") : Number.NaN;
     if (Number.isFinite(begins) && begins < now.getTime()) continue;
-    items.push({id: quiz.id, kind: "quiz", title: quiz.title, subjectId: quiz.subjectId,
-      date: quiz.date, time: quiz.startTime || undefined, status: quiz.status,
-      href: "/exams#exam-" + encodeURIComponent(quiz.id)});
+    const midterm = isFirstSemesterMidterm(exam);
+    const kind = exam.type === "كوز يومي" ? "quiz" : midterm ? "midterm" : "exam";
+    const anchor = "#exam-" + encodeURIComponent(exam.id);
+    items.push({id: exam.id, kind, title: exam.title, subjectId: exam.subjectId,
+      date: exam.date, time: exam.startTime || undefined, status: exam.status,
+      href: (midterm ? MIDTERM_PATH : "/exams") + anchor});
   }
 
   for (const slot of data.schedule) {
