@@ -24,13 +24,26 @@ async function migrationApplied(): Promise<boolean> {
   }
 }
 
+// Runs a real round-trip so "databaseConnected" reflects reachability, not just
+// whether DATABASE_URL is set.
+async function databaseReachable(): Promise<boolean> {
+  if (!dbConfigured()) return false;
+  try {
+    const row = await qOne<{ok: number}>("SELECT 1 AS ok");
+    return row?.ok === 1;
+  } catch {
+    return false;
+  }
+}
+
 export async function GET() {
+  const [databaseConnected, migrations] = await Promise.all([databaseReachable(), migrationApplied()]);
   return NextResponse.json({
-    status: "ok",
-    service: "dijlah-stage3-transfer",
-    mode: "frontend-prototype+secure-admin-foundation",
-    databaseConnected: dbConfigured(),
-    migrationApplied: await migrationApplied(),
+    status: databaseConnected ? "ok" : "degraded",
+    service: "dijlah-stage3-portal",
+    databaseConfigured: dbConfigured(),
+    databaseConnected,
+    migrationApplied: migrations,
     telegramBotConfigured: botConfigured(),
     telegramServiceEnabled: telegramServiceEnabled(),
     adminAuthConfigured: Boolean(process.env.SESSION_SECRET) && dbConfigured(),

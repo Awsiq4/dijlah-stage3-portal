@@ -6,6 +6,7 @@ import "./about.css";
 export const metadata:Metadata={
   title:"حول القسم | بوابة طلبة المرحلة الثالثة",
   description:"تعرّف على قسم هندسة الليزر والإلكترونيات البصرية، ونشأته ورسالته ورؤيته وأهدافه.",
+  alternates:{canonical:"/about-department"},
 };
 
 const aboutParagraphs=[
