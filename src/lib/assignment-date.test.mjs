@@ -50,21 +50,29 @@ test("student week follows the Saturday boundary in Baghdad and the selected sec
   assert.equal(result.items[3].href, "/exams?tab=midterms#exam-midterm");
 });
 
-test("student week lists this week's upcoming midterms and drops ones already started", async () => {
+test("student week keeps every midterm of the week and marks started or past ones as closed", async () => {
   const {studentWeek} = await import("./student-week.ts");
-  const midterm = (id, date, startTime) => ({id, type:"Midterm", scheduleId:"midterm-2026-2027-semester-1",
-    title:id, date, startTime, sections:["A","B","C","F"], status:"confirmed"});
-  // Sunday 29 Nov 2026, 12:00 Baghdad: the week runs Sat 28 Nov – Fri 4 Dec.
-  const now = new Date("2026-11-29T09:00:00Z");
+  const midterm = (id, date, startTime, status = "confirmed") => ({id, type:"Midterm", scheduleId:"midterm-2026-2027-semester-1",
+    title:id, date, startTime, sections:["A","B","C","F"], status});
+  // Sunday 29 Nov 2026, 21:50 Baghdad: the week runs Sat 28 Nov – Fri 4 Dec.
+  const now = new Date("2026-11-29T18:50:00Z");
   const result = studentWeek({assignments: [], schedule: [], exams: [
-    midterm("numerical", "2026-11-28", "09:00"),
-    midterm("laser-safety-done", "2026-11-29", "09:00"),
-    midterm("laser-safety-later", "2026-11-29", "13:00"),
-    midterm("quantum", "2026-12-01", "09:00"),
-    midterm("nonlinear", "2026-12-02", "09:00"),
-    midterm("digital", "2026-12-05", "09:00"),
+    midterm("numerical", "2026-11-28", "12:30"),
+    midterm("laser-safety", "2026-11-29", "12:30"),
+    midterm("quantum", "2026-12-01", "12:30"),
+    midterm("nonlinear", "2026-12-02", "12:30"),
+    midterm("cancelled-past", "2026-11-28", "09:00", "cancelled"),
+    midterm("digital", "2026-12-05", "12:30"),
     {id:"other-exam", type:"Final", title:"نهائي", date:"2026-12-03", sections:["A"], status:"provisional"},
   ]}, "C", now);
-  assert.deepEqual(result.items.map(item => item.id), ["laser-safety-later", "quantum", "nonlinear"]);
+  assert.deepEqual(result.items.map(item => [item.id, item.status]), [
+    ["cancelled-past", "cancelled"], ["numerical", "closed"], ["laser-safety", "closed"],
+    ["quantum", "confirmed"], ["nonlinear", "confirmed"],
+  ]);
   assert.ok(result.items.every(item => item.kind === "midterm"));
+
+  // Earlier the same Sunday, before 12:30, today's exam is still upcoming.
+  const morning = studentWeek({assignments: [], schedule: [], exams: [midterm("laser-safety", "2026-11-29", "12:30")]},
+    "A", new Date("2026-11-29T06:00:00Z"));
+  assert.equal(morning.items[0].status, "confirmed");
 });
