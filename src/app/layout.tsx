@@ -13,9 +13,11 @@ export const metadata:Metadata={
   title:"بوابة طلبة المرحلة الثالثة – جامعة دجلة",
   description:"المحاضرات والجداول والتبليغات والواجبات في مكان واحد.",
   url:"https://dj3.top",
-  images:[{url:"/images/university-mark.png",width:1024,height:1024,alt:"شعار جامعة دجلة"}],
+  images:[{url:"/images/og-image.jpg",width:1200,height:630,alt:"بوابة طلبة المرحلة الثالثة — هندسة الليزر والإلكترونيات البصرية، جامعة دجلة"}],
  },
- twitter:{card:"summary"},
+ twitter:{card:"summary_large_image",images:["/images/og-image.jpg"]},
+ // "./" resolves against each route, so every page points at its own URL on dj3.top.
+ alternates:{canonical:"./"},
  appleWebApp:{title:"بوابة المرحلة الثالثة"},
 };
 export const viewport:Viewport={width:"device-width",initialScale:1};
