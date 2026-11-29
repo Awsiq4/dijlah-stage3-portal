@@ -20,6 +20,8 @@ type State = {
   contentStatus:ContentStatus;
   contentSection:Section|null;
   reloadContent:()=>void;
+  // ISO time of the saved copy being shown while offline; null when live.
+  offlineSince:string|null;
 };
 const Context=createContext<State|null>(null);
 const SECTION_KEY="dijlah-stage3-section";
@@ -42,6 +44,7 @@ export function PortalProvider({children}:{children:React.ReactNode}){
   const [contentStatus,setContentStatus]=useState<ContentStatus>("loading");
   const [contentSection,setContentSection]=useState<Section|null>(null);
   const [reloadTick,setReloadTick]=useState(0);
+  const [offlineSince,setOfflineSince]=useState<string|null>(null);
   const lastRequestedAt=useRef(0);
   const fetchSerial=useRef(0);
   const themeCleanup=useRef<(()=>void)|null>(null);
@@ -95,6 +98,10 @@ export function PortalProvider({children}:{children:React.ReactNode}){
         if(!payload||payload.fromDatabase!==true||!payload.content||payload.section!==section)
           throw new Error("public-content-not-authoritative");
         if(controller.signal.aborted||requestId!==fetchSerial.current)return;
+        // The service worker only serves a saved copy when the network failed,
+        // and marks it so the shell can say the content may be out of date.
+        setOfflineSince(response.headers.get("x-portal-offline")==="1"
+          ?response.headers.get("x-portal-cached-at")||"unknown":null);
         updateData(mapAuthoritativeContent(payload.content));
         setContentSection(section);
         setContentStatus("ready");
@@ -131,7 +138,11 @@ export function PortalProvider({children}:{children:React.ReactNode}){
     };
     document.addEventListener("visibilitychange",onReturn);
     window.addEventListener("focus",onReturn);
+    // Back online after showing a saved copy: fetch live content straight away.
+    const onOnline=()=>{if(needsPublicContent(window.location.pathname))setReloadTick(n=>n+1);};
+    window.addEventListener("online",onOnline);
     return ()=>{
+      window.removeEventListener("online",onOnline);
       document.removeEventListener("visibilitychange",onReturn);
       window.removeEventListener("focus",onReturn);
     };
@@ -152,9 +163,9 @@ export function PortalProvider({children}:{children:React.ReactNode}){
   }),[]);
   const value=useMemo(()=>({
     data,setData,section,setSection:updateSection,dark,toggleDark,reset,hydrated,
-    contentStatus,contentSection,reloadContent,
+    contentStatus,contentSection,reloadContent,offlineSince,
   }),[data,setData,section,dark,toggleDark,reset,hydrated,
-      contentStatus,contentSection,reloadContent]);
+      contentStatus,contentSection,reloadContent,offlineSince]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 export function usePortal(){
