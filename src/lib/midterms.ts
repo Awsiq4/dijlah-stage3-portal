@@ -41,3 +41,22 @@ export function midtermSubjectLabel(exam: Exam, subjectName?: string): string {
   }
   return subjectName || exam.title || "مادة غير محددة";
 }
+
+const DAY_MS = 86_400_000;
+const hoursLabel = (hours: number) => hours <= 1 ? "بعد ساعة" : hours === 2 ? "بعد ساعتين" : hours <= 10 ? `بعد ${hours} ساعات` : `بعد ${hours} ساعة`;
+const daysLabel = (days: number) => days === 1 ? "باچر" : days === 2 ? "بعد يومين" : days <= 10 ? `بعد ${days} أيام` : `بعد ${days} يوم`;
+
+// Short countdown for the home card, in Baghdad time: "بعد 3 ساعات", "باچر", "بعد يومين"…
+export function midtermCountdown(exam: Pick<Exam, "date" | "startTime">, now: Date): string {
+  const today = baghdadToday(now);
+  const begins = exam.startTime ? Date.parse(`${exam.date}T${exam.startTime}:00+03:00`) : Number.NaN;
+  if (exam.date === today) {
+    if (!Number.isFinite(begins)) return "اليوم";
+    const left = begins - now.getTime();
+    if (left <= 0) return "بدأ الامتحان";
+    if (left < 3_600_000) return "بعد أقل من ساعة";
+    return "اليوم · " + hoursLabel(Math.round(left / 3_600_000));
+  }
+  const days = Math.round((Date.parse(exam.date + "T00:00:00Z") - Date.parse(today + "T00:00:00Z")) / DAY_MS);
+  return days > 0 ? daysLabel(days) : "";
+}

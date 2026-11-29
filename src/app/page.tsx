@@ -8,6 +8,7 @@ import {useBaghdadDay} from "@/lib/use-baghdad-day";
 import {DAYS,formatDate,getSubject} from "@/lib/seed";
 import HeroArt from "@/components/HeroArt";
 import TelegramCard from "@/components/TelegramCard";
+import MidtermCountdown from "@/components/MidtermCountdown";
 import {Badge,Empty,PageHeading,SectionCard,Status} from "@/components/UI";
 export default function Home(){
  const {data,section}=usePortal();
@@ -26,7 +27,7 @@ export default function Home(){
  {midterm&&<SectionCard title="امتحانات المد · الفصل الأول">
   <div className="panel-body midterm-home">
    <div>
-    <p className="subtle small">أقرب امتحان مد</p>
+    <p className="subtle small midterm-home-label">أقرب امتحان مد <MidtermCountdown exam={midterm}/></p>
     <strong>{midtermSubjectLabel(midterm,getSubject(data,midterm.subjectId)?.name)}</strong>
     <p><time dateTime={`${midterm.date}T${midterm.startTime}:00+03:00`}>{formatMidtermDate(midterm.date)} · {formatMidtermTime(midterm.startTime)}</time></p>
     {midterm.room&&<p className="subtle small">القاعة · {midterm.room}</p>}
