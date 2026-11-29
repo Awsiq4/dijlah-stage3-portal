@@ -43,7 +43,7 @@ export default function AppShell({children}:{children:React.ReactNode}){
    if (adminWorkspace) return;
    const controller = new AbortController();
    setAuthorizedPath(null);
-   fetch("/api/admin/me", {cache: "no-store", signal: controller.signal})
+   fetch("/api/session", {cache: "no-store", signal: controller.signal})
      .then(async response => {
        const account = response.ok ? await response.json() : null;
        if (!controller.signal.aborted) {

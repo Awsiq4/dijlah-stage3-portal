@@ -1,6 +1,14 @@
 /** @type {import('next').NextConfig} */
 const config = {
   poweredByHeader: false,
+  // Section paths without their own index page point students to where the items live.
+  async redirects() {
+    return [
+      {source: "/lectures", destination: "/subjects", permanent: false},
+      {source: "/questions", destination: "/subjects", permanent: false},
+      {source: "/exams/midterm", destination: "/exams/midterm/original", permanent: false},
+    ];
+  },
   async headers() {
     return [
       {

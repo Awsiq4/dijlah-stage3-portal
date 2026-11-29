@@ -37,7 +37,7 @@ export default function SectionOnboarding(){
   return <div className="onboard-overlay" role="dialog" aria-modal="true" aria-label="اختيار الشعبة الدراسية">
     <div className="onboard-card">
       <Image className="onboard-logo" src="/images/department-logo.png" width={986} height={915} alt="شعار قسم هندسة الليزر والإلكترونيات البصرية" priority/>
-      <h1>مرحباً بك في بوابة طلبة المرحلة الثالثة</h1>
+      <h2>مرحباً بك في بوابة طلبة المرحلة الثالثة</h2>
       <p>اختر شعبتك الدراسية حتى نعرض لك الجدول والتبليغات والمعلومات الخاصة بشعبتك.</p>
       <div className="onboard-grid">
         {SECTIONS.map(s=><button key={s} type="button" className={`onboard-opt ${choice===s?"selected":""}`} onClick={()=>setChoice(s)} aria-pressed={choice===s}>شعبة {s}<small>المرحلة الثالثة</small></button>)}
