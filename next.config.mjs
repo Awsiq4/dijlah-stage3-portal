@@ -24,6 +24,11 @@ const config = {
           ].join("; ")},
         ],
       },
+      // The service worker must be revalidated on every load so fixes ship immediately.
+      {source: "/sw.js", headers: [
+        {key: "Cache-Control", value: "no-cache, no-store, must-revalidate"},
+        {key: "Service-Worker-Allowed", value: "/"},
+      ]},
       ...["/admin/:path*", "/admin-legacy/:path*", "/api/admin/:path*", "/api/telegram/:path*", "/api/support/:path*"].map(source => ({
         source,
         headers: [

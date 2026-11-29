@@ -36,3 +36,17 @@ test("displays the Baghdad exam date and time in Iraqi Arabic", () => {
   assert.equal(formatMidtermDate("2026-11-28"), "السبت ٢٨ تشرين الثاني");
   assert.equal(formatMidtermTime("12:30"), "١٢:٣٠ ظهرًا");
 });
+
+test("counts down to the next midterm in Baghdad time", async () => {
+  const {midtermCountdown} = await import("./midterms.ts");
+  const exam = {date: "2026-12-01", startTime: "12:30"};
+  const at = utc => midtermCountdown(exam, new Date(utc));
+  assert.equal(at("2026-11-29T18:00:00Z"), "بعد يومين");      // Sun 21:00 Baghdad
+  assert.equal(at("2026-11-29T21:30:00Z"), "باچر");           // Mon 00:30 Baghdad
+  assert.equal(at("2026-11-26T09:00:00Z"), "بعد 5 أيام");
+  assert.equal(at("2026-12-01T04:30:00Z"), "اليوم · بعد 5 ساعات"); // 07:30 Baghdad
+  assert.equal(at("2026-12-01T07:30:00Z"), "اليوم · بعد ساعتين");
+  assert.equal(at("2026-12-01T09:00:00Z"), "بعد أقل من ساعة");
+  assert.equal(at("2026-12-01T09:30:00Z"), "بدأ الامتحان");
+  assert.equal(midtermCountdown({date: "2026-12-20", startTime: "12:30"}, new Date("2026-11-29T18:00:00Z")), "بعد 21 يوم");
+});

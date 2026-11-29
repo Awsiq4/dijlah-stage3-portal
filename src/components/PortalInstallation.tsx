@@ -21,6 +21,12 @@ export function PortalInstallation({children}: {children: ReactNode}) {
   const [standalone, setStandalone] = useState(false);
   const [installedHere, setInstalledHere] = useState(false);
 
+  // Offline support: production only, so local development never serves stale bundles.
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "production" || !("serviceWorker" in navigator)) return;
+    navigator.serviceWorker.register("/sw.js", {scope: "/"}).catch(() => {/* offline mode unavailable */});
+  }, []);
+
   useEffect(() => {
     const displayMode = window.matchMedia("(display-mode: standalone)");
     const navigatorWithStandalone = navigator as Navigator & {standalone?: boolean};
