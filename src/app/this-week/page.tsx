@@ -8,7 +8,7 @@ import {usePortal} from "@/lib/storage";
 import {getSubject} from "@/lib/seed";
 import {studentWeek} from "@/lib/student-week";
 
-const LABELS = {assignment: "واجب", quiz: "كويز", schedule: "الجدول"};
+const LABELS = {assignment: "واجب", quiz: "كويز", midterm: "امتحان المد", exam: "امتحان", schedule: "الجدول"};
 const STATUS: Record<string, string> = {
   cancelled: "ملغى", moved: "موعد منقول", extra: "محاضرة إضافية",
   provisional: "مبدئي", confirmed: "مؤكد", closed: "منتهٍ",
@@ -33,7 +33,7 @@ export default function ThisWeek() {
 
   return <>
     <PageHeading title="هذا الأسبوع" description={`شعبة ${section} · ${formatDate.format(asDate(week.dates[0]))} – ${formatDate.format(asDate(week.dates[6]))}`}/>
-    {!week.items.length && <Empty title="لا توجد مواعيد لهذا الأسبوع" description="تظهر الواجبات والكويزات وتغييرات الجدول هنا عند إضافتها لشعبتك."/>}
+    {!week.items.length && <Empty title="لا توجد مواعيد لهذا الأسبوع" description="تظهر الواجبات والكويزات وامتحانات المد وتغييرات الجدول هنا عند إضافتها لشعبتك."/>}
     <div className="stack student-week">
       {week.dates.map(date => {
         const items = week.items.filter(item => item.date === date);
