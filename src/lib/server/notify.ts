@@ -4,6 +4,7 @@ import {renderMessage} from "./templates.ts";
 import {sendMessage} from "./telegram.ts";
 import {nextDelayMs, shouldRetry, isBlockedError} from "./backoff.ts";
 import {PORTAL_BASE_URL, QSTASH_TOKEN, QSTASH_URL, telegramServiceEnabled} from "./flags.ts";
+import {pushPendingEvents, webPushConfig} from "./web-push.ts";
 
 export type CreateEventInput = TgEvent & {
   refId: string;
@@ -35,6 +36,9 @@ export async function createEvent(input: CreateEventInput, db: Queryer = default
 }
 
 export async function drainQueue(limit = 100, eventIds?: readonly number[]): Promise<{sent: number; failed: number; retried: number; skipped: number}> {
+  // Browser notifications for the same events ride along with every drain.
+  // They never block or fail Telegram delivery.
+  if (webPushConfig()) await pushPendingEvents().catch(err => console.error("web push failed", err instanceof Error ? err.message : err));
   if (!telegramServiceEnabled() || eventIds?.length === 0) return {sent: 0, failed: 0, retried: 0, skipped: 0};
   const due = await q<{
     id: number; event_id: number; subscriber_id: number; attempts: number;

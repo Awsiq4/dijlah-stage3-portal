@@ -30,3 +30,25 @@ test("exports a section's midterms as an RFC 5545 calendar in Baghdad time", () 
   assert.match(unfolded, /TRIGGER;VALUE=DATE-TIME:20261130T180000Z/);
   for (const line of lines) assert.ok(new TextEncoder().encode(line).length <= 75, line);
 });
+
+test("subscription calendar adds weekly lectures as recurring events", async () => {
+  const {sectionCalendar, weekDateFor} = await import("./calendar.ts");
+  const now = new Date("2026-11-30T05:00:00Z"); // Monday 08:00 Baghdad; week starts Sat 28 Nov
+  assert.equal(weekDateFor(6, now), "2026-11-28");
+  assert.equal(weekDateFor(0, now), "2026-11-29");
+  assert.equal(weekDateFor(5, now), "2026-12-04");
+  const slot = (id, day, start, end, extra = {}) => ({id, section: "A", day, start, end, subjectId: "quantum", teacher: "د. زهراء", room: "B606", kind: "theory", status: "normal", note: "", ...extra});
+  const ics = sectionCalendar({
+    subjects: [{id: "quantum", name: "ميكانيك الكم"}],
+    exams: [],
+    schedule: [slot("s1", 2, "11:30", "13:55"), slot("s2", 3, "09:00", "10:35", {status: "cancelled"}), slot("s3", 2, "09:00", "10:35", {section: "B"})],
+  }, "A", now);
+  const unfolded = ics.replace(/\r\n /g, "");
+  assert.equal(unfolded.match(/BEGIN:VEVENT/g).length, 1);
+  assert.match(unfolded, /UID:slot-s1-A@dj3\.top\r\n[\s\S]*DTSTART:20261201T083000Z\r\nDTEND:20261201T105500Z\r\nRRULE:FREQ=WEEKLY\r\nSUMMARY:ميكانيك الكم \(نظري\)/);
+  assert.match(unfolded, /X-WR-CALNAME:بوابة المرحلة الثالثة · الشعبة A/);
+  assert.match(unfolded, /REFRESH-INTERVAL;VALUE=DURATION:PT6H/);
+  for (const line of ics.split("\r\n")) assert.ok(new TextEncoder().encode(line).length <= 75, line);
+  const onlyExams = sectionCalendar({subjects: [], exams: [], schedule: [slot("s1", 2, "11:30", "13:55")]}, "A", now, "https://dj3.top", {lectures: false});
+  assert.doesNotMatch(onlyExams, /BEGIN:VEVENT/);
+});
