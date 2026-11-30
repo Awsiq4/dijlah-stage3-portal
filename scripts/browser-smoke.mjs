@@ -1,0 +1,137 @@
+// Browser smoke tests against a production build (`npm run build` first).
+// Starts `next start`, serves the public content API from a fixed fixture,
+// freezes the clock at Sunday 29 Nov 2026 21:50 Baghdad and checks the pages
+// students use most. Run: npm run test:browser
+import {test, before, after} from "node:test";
+import assert from "node:assert/strict";
+import {spawn} from "node:child_process";
+import {readFileSync} from "node:fs";
+import {chromium} from "playwright";
+
+const PORT = 3300;
+const BASE = `http://127.0.0.1:${PORT}`;
+const NOW = new Date("2026-11-29T18:50:00Z");
+const fixture = JSON.parse(readFileSync(new URL("../tests/fixtures/public-content-A.json", import.meta.url), "utf8"));
+
+let server, browser;
+
+before(async () => {
+  // Own process group, so the whole tree (npx → next-server) is stopped afterwards.
+  server = spawn("npx", ["next", "start", "-p", String(PORT)], {stdio: "ignore", detached: true, env: {...process.env, NODE_ENV: "production"}});
+  for (let i = 0; i < 120; i++) {
+    try { if ((await fetch(BASE + "/robots.txt")).ok) break; } catch { /* not up yet */ }
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  browser = await chromium.launch(process.env.PW_CHROMIUM_PATH ? {executablePath: process.env.PW_CHROMIUM_PATH} : {});
+});
+
+after(async () => {
+  await browser?.close();
+  if (server?.pid) { try { process.kill(-server.pid, "SIGTERM"); } catch { /* already stopped */ } }
+});
+
+async function openPage({dark = false} = {}) {
+  // Service workers would bypass request routing, so they are blocked here.
+  const context = await browser.newContext({viewport: {width: 390, height: 844}, serviceWorkers: "block"});
+  await context.addInitScript(({dark}) => {
+    localStorage.setItem("dijlah-stage3-section", "A");
+    localStorage.setItem("dijlah-stage3-onboarded", "1");
+    if (dark) localStorage.setItem("dijlah-stage3-theme", "dark");
+  }, {dark});
+  await context.route("**/api/public/content*", route => {
+    const section = new URL(route.request().url()).searchParams.get("section") || "A";
+    route.fulfill({json: {...fixture, section}});
+  });
+  await context.route("**/api/session", route => route.fulfill({json: {authenticated: false}}));
+  const page = await context.newPage();
+  await page.clock.setFixedTime(NOW);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+  return {page, context, errors};
+}
+
+async function visit(page, path) {
+  await page.goto(BASE + path);
+  await page.waitForFunction(() => !document.querySelector(".portal-content-loading"), null, {timeout: 15000});
+}
+
+const noOverflow = page => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+const mainText = async page => (await page.locator("main").innerText()).replace(/\s+/g, " ");
+
+test("home: one h1, midterm card with countdown, no errors or overflow", async () => {
+  const {page, context, errors} = await openPage();
+  await visit(page, "/");
+  assert.equal(await page.locator("h1").count(), 1);
+  const card = (await page.locator(".midterm-home").innerText()).replace(/\s+/g, " ");
+  assert.match(card, /الوقاية من الليزر/);
+  assert.match(card, /بدأ الامتحان/);
+  assert.ok(await noOverflow(page), "no horizontal scroll at 390px");
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("this week: all of the week's midterms, past ones marked finished", async () => {
+  const {page, context, errors} = await openPage();
+  await visit(page, "/this-week");
+  const text = await mainText(page);
+  for (const subject of ["التحليلات العددية", "الوقاية من الليزر", "ميكانيك الكم", "بصريات لاخطية"]) assert.match(text, new RegExp(subject));
+  assert.equal(await page.getByText("منتهٍ").count(), 2);
+  assert.doesNotMatch(text, /التحليلات الهندسية والعددية/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("exams: midterm tab lists the schedule and offers the calendar file", async () => {
+  const {page, context, errors} = await openPage();
+  await visit(page, "/exams?tab=midterms");
+  assert.equal(await page.locator("table tbody tr").count(), 7);
+  assert.equal(await page.getByText("أضف للتقويم").getAttribute("href"), "/api/public/calendar?section=A");
+  assert.ok(await noOverflow(page));
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("subjects, search and saved-lectures pages render", async () => {
+  const {page, context, errors} = await openPage();
+  await visit(page, "/subjects");
+  assert.equal(await page.locator(".subject-card").count(), 7);
+  await page.getByRole("link", {name: "بحث في البوابة"}).click();
+  await page.getByRole("searchbox").fill("ميكانيك الكم");
+  await page.getByText("نتيجة").first().waitFor();
+  assert.match(await mainText(page), /المواد .*ميكانيك الكم/);
+  await page.waitForFunction(() => location.search.includes("q="));
+  await visit(page, "/saved");
+  assert.match(await mainText(page), /ماكو محاضرات محفوظة/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("header fits on a 360px phone", async () => {
+  const {page, context} = await openPage();
+  await page.setViewportSize({width: 360, height: 740});
+  await visit(page, "/");
+  assert.ok(await noOverflow(page), "no horizontal scroll at 360px");
+  const box = await page.getByRole("link", {name: "بحث في البوابة"}).boundingBox();
+  assert.ok(box && box.x >= 0 && box.x + box.width <= 360, "search button visible");
+  await context.close();
+});
+
+test("unknown pages show the Arabic 404 and old paths redirect", async () => {
+  const {page, context} = await openPage();
+  const response = await page.goto(BASE + "/no-such-page");
+  assert.equal(response.status(), 404);
+  assert.match(await mainText(page), /الصفحة غير موجودة/);
+  await page.goto(BASE + "/lectures");
+  assert.equal(new URL(page.url()).pathname, "/subjects");
+  await context.close();
+});
+
+test("dark mode uses a black background", async () => {
+  const {page, context} = await openPage({dark: true});
+  await visit(page, "/");
+  // The background colour has a short CSS transition; wait for it to settle.
+  await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor === "rgb(0, 0, 0)", null, {timeout: 5000});
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
+  await context.close();
+});

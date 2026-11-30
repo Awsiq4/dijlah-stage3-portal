@@ -18,7 +18,10 @@ import {redeemSiteSupport,clearSupportDraft,receiveSupportMessage,handleSupportC
 export const dynamic = "force-dynamic";
 
 const SECTIONS = ["A", "B", "C", "F"] as const;
-const PREF_LABELS: Record<string, string> = {lectures: "المحاضرات", exams: "الامتحانات والكوزات", announcements: "التبليغات", schedule: "تغييرات الجدول", assignments: "الواجبات"};
+const PREF_LABELS: Record<string, string> = {lectures: "المحاضرات", exams: "الامتحانات والكوزات", announcements: "التبليغات", schedule: "تغييرات الجدول", assignments: "الواجبات", digest: "جدول اليوم كل صباح (7:00)"};
+// Opt-in preferences are off until the student turns them on; the rest default to on.
+const OPT_IN = new Set(["digest"]);
+const prefOn = (prefs: Record<string, boolean>, key: string) => OPT_IN.has(key) ? prefs[key] === true : prefs[key] !== false;
 
 const HELP = `🤖 بوت بوابة طلبة المرحلة الثالثة
 
@@ -35,7 +38,7 @@ function sectionKeyboard() {
 function prefsKeyboard(prefs: Record<string, boolean>) {
   return {
     inline_keyboard: Object.entries(PREF_LABELS).map(([k, label]) => [{
-      text: `${prefs[k] === false ? "❌" : "✅"} ${label}`,
+      text: `${prefOn(prefs, k) ? "✅" : "❌"} ${label}`,
       callback_data: `pref:${k}`,
     }]),
   };
@@ -84,7 +87,7 @@ async function handleCommand(chatId: number, text: string, arg: string, from?: {
   if (cmd === "/status") {
     const row = await qOne<{section: string; status: string; prefs: Record<string, boolean>}>(`SELECT section, status, prefs FROM tg_subscribers WHERE chat_id=$1`, [chatId]);
     if (!row) { await sendMessage(chatId, "ℹ️ أنت غير مشترك. استخدم /start للاشتراك."); return; }
-    const prefs = Object.entries(row.prefs || {}).map(([k, v]) => `${PREF_LABELS[k] || k}: ${v === false ? "❌" : "✅"}`).join("\n");
+    const prefs = Object.keys(PREF_LABELS).map(k => `${PREF_LABELS[k]}: ${prefOn(row.prefs || {}, k) ? "✅" : "❌"}`).join("\n");
     await sendMessage(chatId, `ℹ️ حالة الاشتراك:\nالحالة: ${row.status === "active" ? "✅ مفعّل" : "⛔ متوقف"}\nالشعبة: <b>${row.section}</b>\n\n${prefs}`, {parseMode: "HTML"});
     return;
   }
@@ -113,7 +116,8 @@ async function handleCallback(chatId: number, data: string, from?: {id?: number;
     const row = await qOne<{prefs: Record<string, boolean>}>(`SELECT prefs FROM tg_subscribers WHERE chat_id=$1`, [chatId]);
     if (!row) { await sendMessage(chatId, "اختر شعبتك أولًا لتفعيل الإشعارات:", {replyMarkup: sectionKeyboard()}); return; }
     if (!Object.hasOwn(PREF_LABELS, key)) return;
-    const prefs = {...Object.fromEntries(Object.keys(PREF_LABELS).map(k => [k, true])), ...(row.prefs || {}), [key]: (row.prefs || {})[key] === false};
+    const current = row.prefs || {};
+    const prefs = {...Object.fromEntries(Object.keys(PREF_LABELS).map(k => [k, prefOn(current, k)])), [key]: !prefOn(current, key)};
     await q(`UPDATE tg_subscribers SET prefs=$2, updated_at=now() WHERE chat_id=$1`, [chatId, JSON.stringify(prefs)]);
     await sendMessage(chatId, "⚙️ تم تحديث الإعدادات:", {replyMarkup: prefsKeyboard(prefs)});
   }

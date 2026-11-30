@@ -53,7 +53,7 @@ export function classifyBotActivity(update: BotUpdate): ClassifiedActivity | nul
       data.startsWith("draft:") || data.startsWith("pub:") || data.startsWith("flow:"))
     return null;
   if (/^sec:(A|B|C|F)$/.test(data)) return {feature: "section", action: "select_section"};
-  if (/^pref:(lectures|exams|announcements|schedule|assignments)$/.test(data))
+  if (/^pref:(lectures|exams|announcements|schedule|assignments|digest)$/.test(data))
     return {feature: "settings", action: "change_preference"};
   if (data === "nav:home" || data === "stu:home")
     return {feature: "home", action: "open_home"};

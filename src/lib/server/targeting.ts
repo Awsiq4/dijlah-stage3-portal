@@ -23,14 +23,18 @@ const PREF_KEY: Record<TgEvent["type"], string> = {
   test: "test",
 };
 
+// Opt-in notifications (off unless the subscriber turned them on).
+const OPT_IN_PRIORITY: Record<string, string> = {digest: "digest"};
+
 export function selectRecipients(event: TgEvent, subscribers: TgSubscriber[]): TgSubscriber[] {
-  const prefKey = PREF_KEY[event.type] || "announcements";
+  const optInKey = event.priority ? OPT_IN_PRIORITY[event.priority] : undefined;
+  const prefKey = optInKey || PREF_KEY[event.type] || "announcements";
   const seen = new Set<number>();
   const out: TgSubscriber[] = [];
   for (const s of subscribers) {
     if (s.status !== "active") continue;
     if (seen.has(s.id)) continue;
-    if (s.prefs && s.prefs[prefKey] === false) continue;
+    if (optInKey ? s.prefs?.[optInKey] !== true : s.prefs && s.prefs[prefKey] === false) continue;
     if (event.scope === "section" || event.scope === "teacher") {
       if (event.section && event.section !== "all" && s.section !== event.section) continue;
     }

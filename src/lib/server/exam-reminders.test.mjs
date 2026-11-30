@@ -8,11 +8,14 @@ process.env.DATABASE_URL = "postgres://pgmem:5432/test";
 process.env.SESSION_SECRET = "pgmem-secret";
 // Queue only: no delivery attempts to Telegram from tests.
 process.env.TELEGRAM_BOT_ENABLED = "false";
+process.env.TELEGRAM_BOT_TOKEN = "000:test";
+process.env.BOT_OWNER_ID = "555";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const {newDb} = await import("pg-mem");
 const {setPoolForTests, q} = await import("./db.ts");
-const {baghdadTomorrow, reminderEvents, runExamReminders} = await import("./exam-reminders.ts");
+const {baghdadTomorrow, reminderEvents, runExamReminders, runAndRecordExamReminders, lastReminderRun, sendReminderPreview} = await import("./exam-reminders.ts");
+const {defaultQueryer} = await import("./db.ts");
 const {renderMessage} = await import("./templates.ts");
 
 const exam = (id, date, extra = {}) => ({id, subject_id: "quantum", title: "ميكانيك الكم", type: "Midterm", date,
@@ -103,4 +106,57 @@ test("reminders: queue tomorrow's exams for eligible subscribers exactly once", 
   assert.equal((await q(`SELECT count(*)::int AS n FROM tg_events`))[0].n, 2);
   assert.equal((await q(`SELECT count(*)::int AS n FROM tg_deliveries`))[0].n, 3);
   await pool.end();
+});
+
+function captureTelegram() {
+  const sent = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    sent.push({method: String(url).split("/").pop(), body: JSON.parse(options.body)});
+    return {ok: true, status: 200, json: async () => ({ok: true, result: {message_id: 1}})};
+  };
+  return {sent, restore: () => { globalThis.fetch = original; }};
+}
+
+test("reminders: each run is recorded for the admin centre", async () => {
+  const pool = await makeDb();
+  const result = await runAndRecordExamReminders(new Date("2026-11-30T17:00:00Z"));
+  assert.equal(result.ok, true);
+  const last = await lastReminderRun();
+  assert.equal(last.action, "reminders.run");
+  assert.equal(last.detail.date, "2026-12-01");
+  assert.equal(last.detail.events, 2);
+  await pool.end();
+});
+
+test("reminders: a failed run is recorded and the owner is alerted on Telegram", async () => {
+  const pool = await makeDb();
+  const tg = captureTelegram();
+  const failing = {...defaultQueryer, q: async (sql, params) => {
+    if (/FROM portal_exams/.test(sql)) throw new Error("connection reset");
+    return defaultQueryer.q(sql, params);
+  }};
+  try {
+    const result = await runAndRecordExamReminders(new Date("2026-11-30T17:00:00Z"), failing);
+    assert.deepEqual(result, {ok: false, error: "connection reset"});
+    const last = await lastReminderRun();
+    assert.equal(last.action, "reminders.failed");
+    assert.equal(tg.sent.length, 1);
+    assert.equal(tg.sent[0].body.chat_id, 555);
+    assert.match(tg.sent[0].body.text, /فشل تشغيل تذكير الامتحانات/);
+  } finally { tg.restore(); await pool.end(); }
+});
+
+test("reminders: the admin preview goes only to the given chat and queues nothing", async () => {
+  const pool = await makeDb();
+  const tg = captureTelegram();
+  try {
+    const result = await sendReminderPreview(777, new Date("2026-11-30T17:00:00Z"));
+    assert.deepEqual(result, {sent: true, exam: "ميكانيك الكم"});
+    assert.equal(tg.sent.length, 1);
+    assert.equal(tg.sent[0].body.chat_id, 777);
+    assert.match(tg.sent[0].body.text, /تجربة من لوحة الإدارة[\s\S]*تذكير: عندك امتحان باچر/);
+    assert.equal((await q(`SELECT count(*)::int AS n FROM tg_events`))[0].n, 0);
+    assert.equal((await q(`SELECT count(*)::int AS n FROM tg_deliveries`))[0].n, 0);
+  } finally { tg.restore(); await pool.end(); }
 });
