@@ -5,6 +5,7 @@ import {useDetailAnchor} from "@/lib/use-detail-anchor";
 import {usePortal} from "@/lib/storage";
 import {DAYS,getSubject} from "@/lib/seed";
 import {Empty,PageHeading,Status} from "@/components/UI";
+import CalendarSubscribe from "@/components/CalendarSubscribe";
 
 const DAY_ORDER=[6,0,1,2,3]; // السبت، الأحد، الاثنين، الثلاثاء، الأربعاء
 const SECTION_LABELS:Record<string,string>={A:"3A",B:"3B",C:"3C",F:"3F"};
@@ -29,7 +30,7 @@ export default function Schedule(){
   return s.kind==="practical"?`${base} – عملي`:base;
  };
  return <>
-  <PageHeading title="الجدول الأسبوعي" description={`شعبة ${SECTION_LABELS[section]||section} · من جدول 2026-2027 الرقمي المصحّح`}/>
+  <PageHeading title="الجدول الأسبوعي" description={`شعبة ${SECTION_LABELS[section]||section} · من جدول 2026-2027 الرقمي المصحّح`} action={<CalendarSubscribe section={section}/>}/>
   <div className="view-toggle" role="tablist" aria-label="طريقة العرض">
    <button className={view==="day"?"selected":""} onClick={()=>setView("day")}>عرض يومي</button>
    <button className={view==="week"?"selected":""} onClick={()=>setView("week")}>عرض أسبوعي</button>

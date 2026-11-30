@@ -86,7 +86,9 @@ test("exams: midterm tab lists the schedule and offers the calendar file", async
   const {page, context, errors} = await openPage();
   await visit(page, "/exams?tab=midterms");
   assert.equal(await page.locator("table tbody tr").count(), 7);
-  assert.equal(await page.getByText("أضف للتقويم").getAttribute("href"), "/api/public/calendar?section=A");
+  await page.getByRole("button", {name: /أضف للتقويم/}).click();
+  assert.match(await page.getByRole("link", {name: /اشتراك \(آيفون وماك\)/}).getAttribute("href"), /^webcal:\/\/.+\/api\/public\/calendar\?section=A$/);
+  assert.equal(await page.getByRole("link", {name: /تنزيل الملف/}).getAttribute("href"), "/api/public/calendar?section=A");
   assert.ok(await noOverflow(page));
   assert.deepEqual(errors, []);
   await context.close();

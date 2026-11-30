@@ -3,7 +3,8 @@
 import Link from "next/link";
 import {useSearchParams} from "next/navigation";
 import {Suspense} from "react";
-import {CalendarPlus, FileText} from "lucide-react";
+import {FileText} from "lucide-react";
+import CalendarSubscribe from "@/components/CalendarSubscribe";
 import {Empty, PageHeading, Status} from "@/components/UI";
 import {formatDate, getSubject, SECTIONS} from "@/lib/seed";
 import {usePortal} from "@/lib/storage";
@@ -110,9 +111,7 @@ function MidtermSchedule({exams, data, section}: {exams: Exam[]; data: PortalDat
       <Link className="action-button secondary" href="/exams/midterm/original">
         <FileText size={16} aria-hidden="true"/> عرض الجدول الأصلي
       </Link>
-      {exams.some(exam => exam.status !== "cancelled") && <a className="action-button secondary" href={`/api/public/calendar?section=${section}`} download={`dj3-midterms-${section}.ics`}>
-        <CalendarPlus size={16} aria-hidden="true"/> أضف للتقويم
-      </a>}
+      {exams.some(exam => exam.status !== "cancelled") && <CalendarSubscribe section={section}/>}
     </div>
   </section>;
 }

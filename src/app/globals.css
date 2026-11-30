@@ -850,3 +850,9 @@ hr{border:none;border-top:1px solid var(--border);margin:16px 0}
 @media (max-width:900px),(pointer:coarse){
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),select,textarea{font-size:max(16px,1em)!important}
 }
+
+/* Calendar subscription */
+.calendar-subscribe{position:relative;display:inline-flex;flex-direction:column;align-items:flex-start;gap:8px}
+.calendar-subscribe-menu{display:grid;gap:8px;width:min(320px,calc(100vw - 48px));padding:12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow-lg)}
+.calendar-subscribe-menu .action-button{justify-content:center;white-space:normal}
+.calendar-subscribe-menu p{margin:0}
