@@ -107,6 +107,19 @@ test("subjects, search and saved-lectures pages render", async () => {
   await context.close();
 });
 
+test("text fields are at least 16px on phones, so iOS does not zoom in", async () => {
+  const {page, context} = await openPage();
+  for (const path of ["/search", "/support", "/"]) {
+    await visit(page, path);
+    const small = await page.evaluate(() => [...document.querySelectorAll("input, select, textarea")]
+      .filter(el => el.offsetParent !== null && !["checkbox", "radio", "range", "file", "hidden"].includes(el.type))
+      .map(el => ({name: el.getAttribute("aria-label") || el.name || el.tagName, size: parseFloat(getComputedStyle(el).fontSize)}))
+      .filter(field => field.size < 16));
+    assert.deepEqual(small, [], `fields under 16px on ${path}`);
+  }
+  await context.close();
+});
+
 test("header fits on a 360px phone", async () => {
   const {page, context} = await openPage();
   await page.setViewportSize({width: 360, height: 740});
