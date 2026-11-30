@@ -15,10 +15,11 @@ const config = {
         source: "/:path*",
         headers: [
           {key: "X-Content-Type-Options", value: "nosniff"},
-          {key: "X-Frame-Options", value: "DENY"},
           {key: "Referrer-Policy", value: "strict-origin-when-cross-origin"},
           {key: "Content-Security-Policy", value: [
-            "base-uri 'self'", "object-src 'none'", "frame-ancestors 'none'", "form-action 'self'",
+            // Student pages may open inside Telegram as a Mini App; Telegram Web
+            // embeds Mini Apps in an iframe. Every other site is still refused.
+            "base-uri 'self'", "object-src 'none'", "frame-ancestors 'self' https://web.telegram.org", "form-action 'self'",
             "script-src 'self' 'unsafe-inline'" + (process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""),
             "script-src-attr 'none'",
           ].join("; ")},
@@ -33,6 +34,7 @@ const config = {
         source,
         headers: [
           {key: "Cache-Control", value: "private, no-store"},
+          {key: "X-Frame-Options", value: "DENY"},
           {key: "Referrer-Policy", value: "no-referrer"},
           {key: "X-Robots-Tag", value: "noindex, nofollow"},
         ],
