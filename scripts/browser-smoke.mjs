@@ -30,14 +30,15 @@ after(async () => {
   if (server?.pid) { try { process.kill(-server.pid, "SIGTERM"); } catch { /* already stopped */ } }
 });
 
-async function openPage({dark = false} = {}) {
+async function openPage({dark = false, lastVisit = null} = {}) {
   // Service workers would bypass request routing, so they are blocked here.
   const context = await browser.newContext({viewport: {width: 390, height: 844}, serviceWorkers: "block"});
-  await context.addInitScript(({dark}) => {
+  await context.addInitScript(({dark, lastVisit}) => {
+    if (lastVisit && !sessionStorage.getItem("dijlah-stage3-visit-since")) localStorage.setItem("dijlah-stage3-last-visit", String(lastVisit));
     localStorage.setItem("dijlah-stage3-section", "A");
     localStorage.setItem("dijlah-stage3-onboarded", "1");
     if (dark) localStorage.setItem("dijlah-stage3-theme", "dark");
-  }, {dark});
+  }, {dark, lastVisit});
   await context.route("**/api/public/content*", route => {
     const section = new URL(route.request().url()).searchParams.get("section") || "A";
     route.fulfill({json: {...fixture, section}});
@@ -120,6 +121,21 @@ test("text fields are at least 16px on phones, so iOS does not zoom in", async (
     assert.deepEqual(small, [], `fields under 16px on ${path}`);
   }
   await context.close();
+});
+
+test("lectures added since the last visit are marked new, and stay marked on reload", async () => {
+  const {page, context} = await openPage({lastVisit: Date.parse("2026-11-13T00:00:00Z")});
+  await visit(page, "/subjects");
+  const badges = await page.locator(".subject-new").allInnerTexts();
+  assert.ok(badges.length > 0 && badges.every(text => /جديد/.test(text)), JSON.stringify(badges));
+  await page.reload();
+  await page.waitForFunction(() => !document.querySelector(".portal-content-loading"));
+  assert.ok(await page.locator(".subject-new").count() > 0, "badges survive a reload in the same visit");
+  await context.close();
+  const first = await openPage();
+  await visit(first.page, "/subjects");
+  assert.equal(await first.page.locator(".subject-new").count(), 0, "first visit: nothing is new");
+  await first.context.close();
 });
 
 test("header fits on a 360px phone", async () => {
