@@ -19,9 +19,9 @@ import {redeemSiteSupport,clearSupportDraft,receiveSupportMessage,handleSupportC
 export const dynamic = "force-dynamic";
 
 const SECTIONS = ["A", "B", "C", "F"] as const;
-const PREF_LABELS: Record<string, string> = {lectures: "المحاضرات", exams: "الامتحانات والكوزات", announcements: "التبليغات", schedule: "تغييرات الجدول", assignments: "الواجبات", digest: "جدول اليوم كل صباح (7:00)"};
+const PREF_LABELS: Record<string, string> = {lectures: "المحاضرات", exams: "الامتحانات والكوزات", announcements: "التبليغات", schedule: "تغييرات الجدول", assignments: "الواجبات", digest: "جدول اليوم كل صباح (7:00)", weekly: "ملخص الأسبوع الجاي (الخميس)"};
 // Opt-in preferences are off until the student turns them on; the rest default to on.
-const OPT_IN = new Set(["digest"]);
+const OPT_IN = new Set(["digest", "weekly"]);
 const prefOn = (prefs: Record<string, boolean>, key: string) => OPT_IN.has(key) ? prefs[key] === true : prefs[key] !== false;
 
 const HELP = `🤖 بوت بوابة طلبة المرحلة الثالثة

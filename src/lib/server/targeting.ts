@@ -24,7 +24,7 @@ const PREF_KEY: Record<TgEvent["type"], string> = {
 };
 
 // Opt-in notifications (off unless the subscriber turned them on).
-const OPT_IN_PRIORITY: Record<string, string> = {digest: "digest"};
+const OPT_IN_PRIORITY: Record<string, string> = {digest: "digest", weekly: "weekly"};
 
 export function selectRecipients(event: TgEvent, subscribers: TgSubscriber[]): TgSubscriber[] {
   const optInKey = event.priority ? OPT_IN_PRIORITY[event.priority] : undefined;

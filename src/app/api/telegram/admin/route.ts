@@ -5,7 +5,7 @@ import {getMe, setWebhook, tgFetch, syncBotCommands} from "@/lib/server/telegram
 import {expectedProductionWebhook,isOfficialProductionWebhook,isKnownProjectPreviewWebhook} from "@/lib/server/telegram-webhook-hosts";
 import {requireAdmin} from "@/lib/server/auth";
 import {publishAndDeliver} from "@/lib/server/notify";
-import {lastReminderRun, sendReminderPreview} from "@/lib/server/exam-reminders";
+import {deliveryStats, lastReminderRun, sendReminderPreview} from "@/lib/server/exam-reminders";
 import {qOne} from "@/lib/server/db";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +26,8 @@ export async function GET(req: NextRequest) {
       q(`SELECT id, event_key, type, title, scope, section, priority, created_at FROM tg_events ORDER BY id DESC LIMIT 20`),
     ]);
     stats = {subs: subs[0], bySection, events: events[0], deliveries, recentEvents: recent};
-    reminders = {lastRun: await lastReminderRun().catch(() => null), cronConfigured: Boolean(process.env.CRON_SECRET)};
+    reminders = {lastRun: await lastReminderRun().catch(() => null), cronConfigured: Boolean(process.env.CRON_SECRET),
+      deliveries: await deliveryStats().catch(() => null)};
   }
   return NextResponse.json({
     enabled,

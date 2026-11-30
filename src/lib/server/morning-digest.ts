@@ -41,7 +41,7 @@ export function digestBody(section: string, weekday: number, slots: readonly Dig
   return `${DAY_NAMES[weekday]} · الشعبة ${section}\n\n${lines.join("\n")}`;
 }
 
-export async function runMorningDigest(now = new Date(), db: Queryer = defaultQueryer): Promise<{date: string; sections: number; created: number; recipients: number; delivery?: Awaited<ReturnType<typeof drainQueue>>}> {
+export async function runMorningDigest(now = new Date(), db: Queryer = defaultQueryer): Promise<{date: string; sections: number; created: number; recipients: number; weekly?: number; delivery?: Awaited<ReturnType<typeof drainQueue>>}> {
   const {date, weekday} = baghdadToday(now);
   const [slots, exams] = await Promise.all([
     db.q<DigestSlot>(`SELECT s.section, s.day, s.start, s."end" AS "end", p.name AS subject_name, s.room, s.kind, s.status, s.note
@@ -60,8 +60,51 @@ export async function runMorningDigest(now = new Date(), db: Queryer = defaultQu
     const result = await createEvent(event, db);
     if (result.created) { created++; recipients += result.recipients; }
   }
-  if (!created || !telegramServiceEnabled()) return {date, sections, created, recipients};
-  return {date, sections, created, recipients, delivery: await drainQueue(500)};
+  // Thursdays: also the opt-in preview of next week (Saturday to Friday).
+  const weekly = weekday === 4 ? await queueWeeklyPreview(date, db) : {sections: 0, created: 0, recipients: 0};
+  created += weekly.created; recipients += weekly.recipients;
+  if (!created || !telegramServiceEnabled()) return {date, sections, created, recipients, weekly: weekly.sections};
+  return {date, sections, created, recipients, weekly: weekly.sections, delivery: await drainQueue(500)};
+}
+
+export type WeeklyExam = {date: string; start_time: string; title: string; subject_name: string | null; type: string; sections: unknown};
+export type WeeklyAssignment = {title: string; due_at: string; subject_name: string | null; sections: unknown};
+
+const addDays = (date: string, days: number) => new Date(Date.parse(date + "T00:00:00Z") + days * 86_400_000).toISOString().slice(0, 10);
+const shortDate = new Intl.DateTimeFormat("ar-IQ", {timeZone: "UTC", weekday: "long", day: "numeric", month: "long"});
+
+export function weeklyBody(section: string, from: string, to: string, exams: readonly WeeklyExam[], assignments: readonly WeeklyAssignment[]): string | null {
+  const mine = <T extends {sections: unknown}>(rows: readonly T[]) => rows.filter(row => sectionsOf(row.sections).includes(section));
+  const e = mine(exams).sort((a, b) => a.date.localeCompare(b.date) || a.start_time.localeCompare(b.start_time));
+  const a = mine(assignments).sort((x, y) => x.due_at.localeCompare(y.due_at));
+  if (!e.length && !a.length) return null;
+  const day = (d: string) => shortDate.format(new Date(d + "T12:00:00Z"));
+  const lines = [`الأسبوع ${day(from)} – ${day(to)} · الشعبة ${section}`];
+  if (e.length) lines.push("", "📝 الامتحانات:", ...e.map(x => `• ${day(x.date)}${x.start_time ? " · " + x.start_time : ""} — ${x.subject_name || x.title}${x.type === "Midterm" ? " (المد)" : ""}`));
+  if (a.length) lines.push("", "📄 تسليم الواجبات:", ...a.map(x => `• ${day(x.due_at.slice(0, 10))} — ${x.title}${x.subject_name ? " · " + x.subject_name : ""}`));
+  return lines.join("\n");
+}
+
+async function queueWeeklyPreview(thursday: string, db: Queryer): Promise<{sections: number; created: number; recipients: number}> {
+  const from = addDays(thursday, 2), to = addDays(thursday, 8);
+  const [exams, assignments] = await Promise.all([
+    db.q<WeeklyExam>(`SELECT e.date, e.start_time, e.title, p.name AS subject_name, e.type, e.sections FROM portal_exams e
+      LEFT JOIN portal_subjects p ON p.id = e.subject_id
+      WHERE e.date >= $1 AND e.date <= $2 AND e.status <> 'cancelled' AND e.archived_at IS NULL`, [from, to]),
+    db.q<WeeklyAssignment>(`SELECT a.title, a.due_at, p.name AS subject_name, a.sections FROM portal_assignments a
+      LEFT JOIN portal_subjects p ON p.id = a.subject_id
+      WHERE substring(a.due_at from 1 for 10) >= $1 AND substring(a.due_at from 1 for 10) <= $2 AND a.status = 'active' AND a.archived_at IS NULL`, [from, to]),
+  ]);
+  let sections = 0, created = 0, recipients = 0;
+  for (const section of SECTIONS) {
+    const body = weeklyBody(section, from, to, exams, assignments);
+    if (!body) continue;
+    sections++;
+    const result = await createEvent({type: "schedule", priority: "weekly", scope: "section", section,
+      refId: `weekly:${section}`, version: from, title: "الأسبوع الجاي", body, url: "/this-week"}, db);
+    if (result.created) { created++; recipients += result.recipients; }
+  }
+  return {sections, created, recipients};
 }
 
 export async function runAndRecordMorningDigest(now = new Date(), db: Queryer = defaultQueryer): Promise<{ok: true; run: Awaited<ReturnType<typeof runMorningDigest>>} | {ok: false; error: string}> {
