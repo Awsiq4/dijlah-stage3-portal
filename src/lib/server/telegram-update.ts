@@ -7,7 +7,8 @@ export class TelegramUpdateBodyError extends Error {
 type Actor = {id:number; username?:string; first_name?:string; last_name?:string; language_code?:string};
 type File = {file_id:string; file_unique_id?:string; file_name?:string; mime_type?:string; file_size?:number};
 type Message = {chat:{id:number;type:"private"};from?:Actor;message_id?:number;text?:string;caption?:string;document?:File;photo?:File[]};
-export type PrivateTelegramUpdate = {update_id:number;message?:(Message & {from:Actor});callback_query?:{id:string;from:Actor;message:Message;data:string}};
+export type InlineQuery = {id:string;from:Actor;query:string;offset?:string};
+export type PrivateTelegramUpdate = {update_id:number;message?:(Message & {from:Actor});callback_query?:{id:string;from:Actor;message:Message;data:string};inline_query?:InlineQuery};
 const object = (value:unknown):value is Record<string,unknown> => value!==null && typeof value==="object" && !Array.isArray(value);
 const id = (value:unknown):value is number => typeof value==="number" && Number.isSafeInteger(value) && value>0;
 const text = (value:unknown,max:number):boolean => value===undefined || typeof value==="string" && value.length<=max;
@@ -32,6 +33,13 @@ export function privateTelegramUpdate(value:unknown):PrivateTelegramUpdate|null 
   if (value.message!==undefined && value.callback_query===undefined) {
     const msg=value.message;
     if (!message(msg) || !actor(msg.from) || msg.from.id!==msg.chat.id) return null;
+    return value as PrivateTelegramUpdate;
+  }
+  // Inline mode (@bot query typed in any chat): only the query text and sender.
+  if (value.inline_query!==undefined && value.message===undefined && value.callback_query===undefined) {
+    const iq=value.inline_query;
+    if (!object(iq) || !actor(iq.from) || typeof iq.id!=="string" || !iq.id.length || iq.id.length>256 ||
+      typeof iq.query!=="string" || iq.query.length>256 || !text(iq.offset,64)) return null;
     return value as PrivateTelegramUpdate;
   }
   if (value.callback_query!==undefined && value.message===undefined) {

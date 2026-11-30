@@ -146,6 +146,10 @@ export async function handleStudentCallback(chatId: number, userId: number, data
       [{text: "🔙 المواد", callback_data: "stu:lec"}, ...backHome.inline_keyboard[0]]]}});
     return;
   }
+  if (data === "stu:search") {
+    await sendMessage(chatId, "🔍 اكتب اللي تدور عليه برسالة: اسم مادة، «محاضرة 3»، «امتحان المد»…\n\nوتگدر تبحث من أي محادثة بكتابة @" + (process.env.TELEGRAM_BOT_USERNAME || "البوت") + " وبعدها الكلمة.", {replyMarkup: backHome});
+    return;
+  }
   if (data.startsWith("stu:file:")) {
     const row = await qOne<{id: string; title: string; file_url: string; sections: unknown; subject_name: string | null}>(`SELECT l.id, l.title, l.file_url, l.sections, p.name AS subject_name
       FROM portal_lectures l LEFT JOIN portal_subjects p ON p.id=l.subject_id

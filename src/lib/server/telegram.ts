@@ -101,6 +101,7 @@ export async function syncBotCommands(): Promise<boolean> {
   const commands = [
     {command:"start",description:"فتح القائمة الرئيسية"},
     {command:"menu",description:"القائمة الرئيسية"},
+    {command:"exams",description:"امتحاناتي الجاية"},
     {command:"section",description:"تغيير الشعبة"},
     {command:"settings",description:"إعدادات الإشعارات"},
     {command:"help",description:"المساعدة"},

@@ -135,3 +135,42 @@ test("files: other sections' files are refused, and a file Telegram cannot fetch
   assert.ok(buttons(last()).some(b => b.url === "https://store.example/big.pdf"));
   await pool.end();
 });
+
+const {botSearch, searchReply, inlineResults} = await import("./bot-search.ts");
+const {privateTelegramUpdate} = await import("./telegram-update.ts");
+
+test("search: typed text finds the section's lectures, subjects and exams with bot buttons", async () => {
+  const pool = await makeDb();
+  const results = await botSearch("A", "ميكانيك");
+  const kinds = results.map(r => r.kind);
+  assert.ok(kinds.includes("subject") && kinds.includes("exam") && kinds.includes("lecture"), JSON.stringify(kinds));
+  assert.ok(!results.some(r => r.id === "l2"), "B-only lecture not offered to A");
+  const reply = searchReply("ميكانيك", results);
+  const flat = reply.keyboard.flat();
+  assert.ok(flat.some(b => b.callback_data === "stu:file:l1"));
+  assert.ok(flat.some(b => b.callback_data === "stu:lec:quantum-mechanics"));
+  assert.ok(flat.every(b => !b.callback_data || Buffer.byteLength(b.callback_data) <= 64));
+  assert.match(searchReply("zzz", []).text, /ما لگيت شي/);
+  await pool.end();
+});
+
+test("inline mode: results are shareable cards linking to the portal", async () => {
+  const pool = await makeDb();
+  const cards = inlineResults(await botSearch("A", "ميكانيك"));
+  assert.ok(cards.length >= 3);
+  for (const card of cards) {
+    assert.equal(card.type, "article");
+    assert.equal(card.input_message_content.parse_mode, "HTML");
+    assert.match(card.reply_markup.inline_keyboard[0][0].url, /^https:\/\/dj3\.top\//);
+    assert.ok(card.id.length <= 64);
+  }
+  await pool.end();
+});
+
+test("inline mode: the webhook validator accepts inline queries and rejects malformed ones", () => {
+  const from = {id: 5, first_name: "x"};
+  assert.ok(privateTelegramUpdate({update_id: 1, inline_query: {id: "q1", from, query: "ميكانيك", offset: ""}}));
+  assert.equal(privateTelegramUpdate({update_id: 1, inline_query: {id: "q1", from, query: "x".repeat(300)}}), null);
+  assert.equal(privateTelegramUpdate({update_id: 1, inline_query: {id: "", from, query: "a"}}), null);
+  assert.equal(privateTelegramUpdate({update_id: 1, inline_query: {id: "q1", from, query: "a"}, message: {}}), null);
+});
