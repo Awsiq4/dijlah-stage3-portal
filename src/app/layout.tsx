@@ -5,6 +5,7 @@ import Script from "next/script";
 import {PortalProvider} from "@/lib/storage";
 import AppShell from "@/components/AppShell";
 import {PortalInstallation} from "@/components/PortalInstallation";
+import TelegramMiniApp from "@/components/TelegramMiniApp";
 // Self-hosted at build time: no request to Google Fonts from students' browsers.
 const cairo=Cairo({subsets:["arabic","latin"],display:"swap",variable:"--font-cairo"});
 export const metadata:Metadata={
@@ -26,5 +27,5 @@ export const metadata:Metadata={
 export const viewport:Viewport={width:"device-width",initialScale:1};
 export default function RootLayout({children}:{children:React.ReactNode}){
  const themeInit=`(function(){try{var t=localStorage.getItem("dijlah-stage3-theme");var d=t?t==="dark":window.matchMedia("(prefers-color-scheme: dark)").matches;document.documentElement.dataset.theme=d?"dark":"light";}catch(e){document.documentElement.dataset.theme="light";}})();`;
- return <html lang="ar" dir="rtl" className={cairo.variable} suppressHydrationWarning><body><Script id="theme-init" strategy="beforeInteractive" dangerouslySetInnerHTML={{__html:themeInit}}/><PortalInstallation><PortalProvider><AppShell>{children}</AppShell></PortalProvider></PortalInstallation></body></html>;
+ return <html lang="ar" dir="rtl" className={cairo.variable} suppressHydrationWarning><body><Script id="theme-init" strategy="beforeInteractive" dangerouslySetInnerHTML={{__html:themeInit}}/><TelegramMiniApp/><PortalInstallation><PortalProvider><AppShell>{children}</AppShell></PortalProvider></PortalInstallation></body></html>;
 }

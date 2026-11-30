@@ -140,6 +140,15 @@ test("unknown pages show the Arabic 404 and old paths redirect", async () => {
   await context.close();
 });
 
+test("student pages can open inside Telegram; admin pages cannot be framed", async () => {
+  const home = await fetch(BASE + "/");
+  assert.match(home.headers.get("content-security-policy") || "", /frame-ancestors 'self' https:\/\/web\.telegram\.org/);
+  assert.equal(home.headers.get("x-frame-options"), null);
+  const admin = await fetch(BASE + "/admin/login");
+  assert.equal(admin.headers.get("x-frame-options"), "DENY");
+  assert.match(admin.headers.get("content-security-policy") || "", /frame-ancestors 'none'/);
+});
+
 test("dark mode uses a black background", async () => {
   const {page, context} = await openPage({dark: true});
   await visit(page, "/");

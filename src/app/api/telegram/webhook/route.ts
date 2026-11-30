@@ -4,10 +4,11 @@ import {WEBHOOK_SECRET, TELEGRAM_BOT_ENABLED, telegramServiceEnabled, SUBSCRIPTI
 import {issueOwnerEnrollment} from "@/lib/server/owner-mfa";
 import {verifySubscribeToken} from "@/lib/server/tokens";
 import {q, qOne} from "@/lib/server/db";
-import {sendMessage, tgFetch, syncBotCommands} from "@/lib/server/telegram";
+import {sendMessage, tgFetch, syncBotCommands, runWithMenuEdit} from "@/lib/server/telegram";
 import {drainQueue} from "@/lib/server/notify";
 import {getLinkedAdmin, bindInvitedStaff, handleLinkStart, handleAdminMessage, handleAdminCallback, hasActiveFlow, adminMenu} from "@/lib/server/bot";
-import {handleStudentCallback, handleManageCallback, handleNavCallback} from "@/lib/server/botx";
+import {handleStudentCallback, handleManageCallback, handleNavCallback, sendWelcome} from "@/lib/server/botx";
+import {botSearch, inlineResults, searchReply} from "@/lib/server/bot-search";
 import {handleOwnerCallback} from "@/lib/server/botowner";
 import {registerUser, notifyOwnerNewUser, touchActivity, isBotOwner} from "@/lib/server/registry";
 import {listUsers} from "@/lib/server/analytics";
@@ -18,15 +19,16 @@ import {redeemSiteSupport,clearSupportDraft,receiveSupportMessage,handleSupportC
 export const dynamic = "force-dynamic";
 
 const SECTIONS = ["A", "B", "C", "F"] as const;
-const PREF_LABELS: Record<string, string> = {lectures: "المحاضرات", exams: "الامتحانات والكوزات", announcements: "التبليغات", schedule: "تغييرات الجدول", assignments: "الواجبات", digest: "جدول اليوم كل صباح (7:00)"};
+const PREF_LABELS: Record<string, string> = {lectures: "المحاضرات", exams: "الامتحانات والكوزات", announcements: "التبليغات", schedule: "تغييرات الجدول", assignments: "الواجبات", digest: "جدول اليوم كل صباح (7:00)", weekly: "ملخص الأسبوع الجاي (الخميس)"};
 // Opt-in preferences are off until the student turns them on; the rest default to on.
-const OPT_IN = new Set(["digest"]);
+const OPT_IN = new Set(["digest", "weekly"]);
 const prefOn = (prefs: Record<string, boolean>, key: string) => OPT_IN.has(key) ? prefs[key] === true : prefs[key] !== false;
 
 const HELP = `🤖 بوت بوابة طلبة المرحلة الثالثة
 
 /start — فتح البوت وتأكيد الشعبة
 /section — تغيير الشعبة الدراسية
+/exams — امتحاناتي الجاية
 /settings — إعدادات الإشعارات
 /status — حالة الاشتراك
 /stop — إيقاف الإشعارات
@@ -72,6 +74,7 @@ async function handleCommand(chatId: number, text: string, arg: string, from?: {
     return;
   }
   if (cmd === "/help") { await sendMessage(chatId, HELP); return; }
+  if (cmd === "/exams") { await handleStudentCallback(chatId, from?.id ?? chatId, "stu:exams"); return; }
   if (cmd === "/section") {
     await sendMessage(chatId, "اختر شعبتك الدراسية:", {replyMarkup: sectionKeyboard()});
     return;
@@ -134,6 +137,15 @@ export async function POST(req: NextRequest) {
     if (!telegramServiceEnabled()) return NextResponse.json({ok: true, disabled: true}); // enabled+configured but DB missing -> inert
     const update = privateTelegramUpdate(await readTelegramUpdateBody(req));
     if (!update) return NextResponse.json({ok: true});
+    if (update.inline_query) {
+      // @bot <query> in any chat: search the sender's section and offer shareable cards.
+      const iq = update.inline_query;
+      const sub = await qOne<{section: string}>(`SELECT section FROM tg_subscribers WHERE chat_id=$1`, [Number(iq.from.id)]);
+      const results = sub?.section && iq.query.trim().length >= 2 ? await botSearch(sub.section, iq.query, 20) : [];
+      await tgFetch("answerInlineQuery", {inline_query_id: iq.id, results: inlineResults(results), cache_time: 60, is_personal: true,
+        ...(sub?.section ? {} : {button: {text: "اختر شعبتك أولًا حتى أبحث بمحتواها", start_parameter: "inline"}})});
+      return NextResponse.json({ok: true});
+    }
     const chatId0 = update.message?.chat?.id ?? update.callback_query?.message?.chat?.id;
     if (chatId0) await touchActivity(Number(chatId0));
     const message = update.message;
@@ -174,7 +186,11 @@ export async function POST(req: NextRequest) {
           if (reg.isNew) {
             await notifyOwnerNewUser({...reg, username: message.from?.username, first_name: message.from?.first_name, last_name: message.from?.last_name});
           }
-          await handleNavCallback(Number(message.chat.id), Number(message.from?.id || message.chat.id), "nav:home");
+          // A brand-new student (no section yet, not staff) gets the portal card
+          // with the section buttons; everyone else gets the home menu.
+          const known = await qOne<{section: string}>(`SELECT section FROM tg_subscribers WHERE chat_id=$1`, [Number(message.chat.id)]);
+          if (!admin && !known?.section && !isBotOwner(Number(message.from?.id || 0))) await sendWelcome(Number(message.chat.id));
+          else await handleNavCallback(Number(message.chat.id), Number(message.from?.id || message.chat.id), "nav:home");
         } else if (admin && (await hasActiveFlow(Number(message.chat.id)))) {
           await handleAdminMessage(Number(message.chat.id), Number(message.from.id), text, attachment);
         } else {
@@ -201,7 +217,15 @@ export async function POST(req: NextRequest) {
         } else if (admin) {
           await handleAdminMessage(Number(message.chat.id), Number(message.from.id), text, doc);
         } else {
-          await sendMessage(Number(message.chat.id), "اختر من الأزرار حتى أساعدك:", {replyMarkup: {inline_keyboard: [[{text: "🏠 القائمة الرئيسية", callback_data: "nav:home"}]]}});
+          // Any typed text from a student is a search over their section's content.
+          const sub = await qOne<{section: string}>(`SELECT section FROM tg_subscribers WHERE chat_id=$1`, [Number(message.chat.id)]);
+          const query = String(text || "").trim();
+          if (sub?.section && query.length >= 2 && query.length <= 100) {
+            const reply = searchReply(query, await botSearch(sub.section, query));
+            await sendMessage(Number(message.chat.id), reply.text, {replyMarkup: {inline_keyboard: reply.keyboard}});
+          } else {
+            await sendMessage(Number(message.chat.id), sub?.section ? "اكتب كلمة للبحث (مثلاً اسم مادة)، أو اختر من القائمة:" : "اختر من الأزرار حتى أساعدك:", {replyMarkup: {inline_keyboard: [[{text: "🏠 القائمة الرئيسية", callback_data: "nav:home"}]]}});
+          }
         }
       }
     } else if (callback?.message?.chat?.id && callback.data) {
@@ -213,9 +237,18 @@ export async function POST(req: NextRequest) {
       } else if (data.startsWith("own:")) {
         await handleOwnerCallback(Number(callback.message.chat.id), userId, data);
       } else if (data.startsWith("stu:") ) {
-        await handleStudentCallback(Number(callback.message.chat.id), userId, data);
+        // Student browsing replaces the menu it came from instead of stacking
+        // new messages (files and photos are still sent as new messages).
+        const run = () => handleStudentCallback(Number(callback.message.chat.id), userId, data);
+        if (callback.message.message_id && callback.message.text !== undefined && data !== "stu:stop" &&
+          !data.startsWith("stu:file:") && !data.startsWith("stu:qf:")) {
+          await runWithMenuEdit(Number(callback.message.chat.id), Number(callback.message.message_id), run);
+        } else await run();
       } else if (data === "adm:my" || data.startsWith("it:") || data.startsWith("qmanage:") || data.startsWith("page:my:") || data.startsWith("cw:")) {
         await handleManageCallback(Number(callback.message.chat.id), userId, data);
+      } else if (data === "nav:home" && callback.message.message_id && callback.message.text !== undefined) {
+        await runWithMenuEdit(Number(callback.message.chat.id), Number(callback.message.message_id),
+          () => handleNavCallback(Number(callback.message.chat.id), userId, data));
       } else if (data.startsWith("nav:") || data === "flow:resume" || data === "flow:discard" || (data === "adm:new" || data === "adm:materials") || data === "pdf:new") {
         await handleNavCallback(Number(callback.message.chat.id), userId, data);
       } else if (data.startsWith("draft:") || data.startsWith("ann:") || data.startsWith("adm:") || data.startsWith("pub:") || data.startsWith("lec:") || data.startsWith("q:kind:") || data.startsWith("asg:") || data.startsWith("exam:") || data.startsWith("quiz:")) {

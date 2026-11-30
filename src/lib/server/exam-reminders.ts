@@ -104,6 +104,24 @@ export async function alertOwner(text: string): Promise<void> {
   await sendMessage(Number(BOT_OWNER_ID), text, {parseMode: "HTML"}).catch(() => {});
 }
 
+// Messages queued in the last 7 days, by kind and delivery status, plus
+// subscribers who blocked the bot in that period.
+export type DeliveryStat = {kind: string; sent: number; failed: number; pending: number};
+export async function deliveryStats(db: Queryer = defaultQueryer): Promise<{rows: DeliveryStat[]; blocked: number}> {
+  const rows = await db.q<{type: string; priority: string; status: string; n: number}>(
+    `SELECT e.type, e.priority, d.status, count(*)::int AS n FROM tg_deliveries d JOIN tg_events e ON e.id = d.event_id
+     WHERE d.created_at > now() - interval '7 days' GROUP BY e.type, e.priority, d.status`);
+  const kinds = new Map<string, DeliveryStat>();
+  for (const row of rows) {
+    const kind = row.priority === "reminder" || row.priority === "digest" || row.priority === "weekly" ? row.priority : row.type;
+    const stat = kinds.get(kind) || {kind, sent: 0, failed: 0, pending: 0};
+    if (row.status === "sent" || row.status === "failed" || row.status === "pending") stat[row.status] += Number(row.n);
+    kinds.set(kind, stat);
+  }
+  const blocked = await db.q<{n: number}>(`SELECT count(*)::int AS n FROM tg_audit WHERE action='subscriber.stopped' AND created_at > now() - interval '7 days'`);
+  return {rows: [...kinds.values()].sort((a, b) => (b.sent + b.failed + b.pending) - (a.sent + a.failed + a.pending)), blocked: Number(blocked[0]?.n || 0)};
+}
+
 export async function lastReminderRun(db: Queryer = defaultQueryer): Promise<{action: string; detail: unknown; created_at: string} | null> {
   const rows = await db.q<{action: string; detail: unknown; created_at: string}>(
     `SELECT action, detail, created_at FROM tg_audit WHERE action IN ('reminders.run','reminders.failed') ORDER BY id DESC LIMIT 1`);

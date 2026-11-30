@@ -105,3 +105,46 @@ test("digest: queues one event per section with lectures today, for opted-in sub
   assert.equal(monday.sections, 0);
   await pool.end();
 });
+
+const {weeklyBody} = await import("./morning-digest.ts");
+const {deliveryStats} = await import("./exam-reminders.ts");
+
+test("weekly: lists next week's exams then assignments for the section, or nothing", () => {
+  const exams = [
+    {date: "2026-12-08", start_time: "12:30", title: "الإلكترونيات البصرية", subject_name: "الإلكترونيات البصرية", type: "Midterm", sections: ["A", "B", "C", "F"]},
+    {date: "2026-12-06", start_time: "12:30", title: "تطبيقات الليزر", subject_name: "تطبيقات الليزر الصناعية", type: "Midterm", sections: ["A", "B", "C", "F"]},
+    {date: "2026-12-07", start_time: "", title: "كوز", subject_name: "ميكانيك الكم", type: "كوز يومي", sections: ["B"]},
+  ];
+  const assignments = [{title: "تقرير المختبر", due_at: "2026-12-09T23:59:00+03:00", subject_name: "الأنظمة الرقمية", sections: ["A"]}];
+  const body = weeklyBody("A", "2026-12-05", "2026-12-11", exams, assignments);
+  const lines = body.split("\n").filter(Boolean);
+  assert.match(lines[0], /^الأسبوع .+ – .+ · الشعبة A$/);
+  assert.match(lines[2], /الأحد.*12:30 — تطبيقات الليزر الصناعية \(المد\)/);
+  assert.match(lines[3], /الثلاثاء.*الإلكترونيات البصرية/);
+  assert.match(body, /📄 تسليم الواجبات:\n• .+ — تقرير المختبر · الأنظمة الرقمية/);
+  assert.doesNotMatch(body, /كوز/);
+  assert.equal(weeklyBody("C", "2026-12-05", "2026-12-11", [], assignments), null);
+});
+
+test("weekly: queued on Thursdays only, for subscribers who opted in", async () => {
+  const pool = await makeDb();
+  await pool.query(`INSERT INTO tg_subscribers (chat_id, section, status, prefs) VALUES (2005,'A','active','{"weekly":true}')`);
+  await pool.query(`INSERT INTO portal_exams (id, subject_id, title, type, date, start_time, sections, status) VALUES ('wk','quantum','ميكانيك الكم','Midterm','2026-12-06','12:30',$1,'confirmed')`, [JSON.stringify(["A", "B", "C", "F"])]);
+  const thursday = await runMorningDigest(new Date("2026-12-03T04:00:00Z"));
+  assert.equal(thursday.weekly, 4);
+  const weekly = await q(`SELECT e.event_key, s.chat_id FROM tg_deliveries d JOIN tg_events e ON e.id=d.event_id JOIN tg_subscribers s ON s.id=d.subscriber_id WHERE e.priority='weekly'`);
+  assert.deepEqual(weekly.map(r => [r.event_key, Number(r.chat_id)]), [["schedule:weekly:A:v2026-12-05", 2005]]);
+  const friday = await runMorningDigest(new Date("2026-12-04T04:00:00Z"));
+  assert.equal(friday.weekly, 0);
+  await pool.end();
+});
+
+test("delivery stats: counts the last week's deliveries by kind and status", async () => {
+  const pool = await makeDb();
+  await runMorningDigest(new Date("2026-12-01T04:00:00Z"));
+  await pool.query(`UPDATE tg_deliveries SET status='sent' WHERE id = (SELECT min(id) FROM tg_deliveries)`);
+  const stats = await deliveryStats();
+  assert.deepEqual(stats.rows, [{kind: "digest", sent: 1, failed: 0, pending: 1}]);
+  assert.equal(stats.blocked, 0);
+  await pool.end();
+});

@@ -36,6 +36,10 @@ export function renderMessage(event: TgEvent & {title: string; body?: string | n
       text = `📝 <b>واجب جديد</b>\n${esc(event.title)}${section}\n\n${esc(event.body || "")}\n\n${btn}`;
       break;
     case "schedule":
+      if (event.priority === "weekly") {
+        text = `🗓 <b>الأسبوع الجاي</b>\n${esc(event.body || "")}\n\n${btn}\n\n<i>لإيقاف ملخص الأسبوع: /settings</i>`;
+        break;
+      }
       if (event.priority === "digest") {
         text = `☀️ <b>صباح الخير — جدول اليوم</b>\n${esc(event.body || "")}\n\n${btn}\n\n<i>لإيقاف رسالة الصباح: /settings</i>`;
         break;

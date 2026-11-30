@@ -374,7 +374,8 @@ export function TelegramCenterTab() {
 
 function SendIcon(){ return <Send size={21}/>; }
 
-type ReminderStatus = {cronConfigured: boolean; lastRun: {action: string; created_at: string; detail: {date?: string; events?: number; created?: number; recipients?: number; error?: string} | null} | null};
+const DELIVERY_KINDS: Record<string, string> = {reminder: "تذكير الامتحانات", digest: "جدول الصباح", weekly: "ملخص الأسبوع", lecture: "محاضرات", exam: "امتحانات", announcement: "تبليغات", assignment: "واجبات", schedule: "تغييرات الجدول", test: "رسائل اختبار"};
+type ReminderStatus = {deliveries?: {rows: {kind: string; sent: number; failed: number; pending: number}[]; blocked: number} | null; cronConfigured: boolean; lastRun: {action: string; created_at: string; detail: {date?: string; events?: number; created?: number; recipients?: number; error?: string} | null} | null};
 function ReminderSummary({status}: {status?: ReminderStatus | null}) {
   if (!status) return <p className="subtle small">حالة التذكير غير متاحة.</p>;
   const run = status.lastRun;
@@ -384,6 +385,12 @@ function ReminderSummary({status}: {status?: ReminderStatus | null}) {
     {!run ? <p className="subtle small">ما اشتغلت بعد.</p>
       : run.action === "reminders.failed" ? <p className="subtle small"><Status tone="danger">فشل آخر تشغيل</Status> {when} · {run.detail?.error}</p>
       : <p className="subtle small"><Status tone="success">آخر تشغيل</Status> {when} · امتحانات {run.detail?.date}: {run.detail?.events ?? 0} تذكير، {run.detail?.recipients ?? 0} مستلم</p>}
+    {status.deliveries && <details className="admin-diagnostics" open={status.deliveries.rows.some(r => r.failed > 0)}>
+      <summary>الإرسال خلال آخر 7 أيام{status.deliveries.blocked ? ` · ${status.deliveries.blocked} حظروا البوت` : ""}</summary>
+      {status.deliveries.rows.length ? <div className="stack" style={{gap: 4}}>{status.deliveries.rows.map(r =>
+        <p className="subtle small" key={r.kind}><strong>{DELIVERY_KINDS[r.kind] || r.kind}</strong>: ✅ {r.sent} وصلت{r.failed ? <> · <Status tone="danger">❌ {r.failed} فشلت</Status></> : null}{r.pending ? ` · ⏳ ${r.pending} بالانتظار` : ""}</p>)}</div>
+        : <p className="subtle small">ما انرسل شي بآخر 7 أيام.</p>}
+    </details>}
   </div>;
 }
 
