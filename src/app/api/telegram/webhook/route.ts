@@ -4,7 +4,7 @@ import {WEBHOOK_SECRET, TELEGRAM_BOT_ENABLED, telegramServiceEnabled, SUBSCRIPTI
 import {issueOwnerEnrollment} from "@/lib/server/owner-mfa";
 import {verifySubscribeToken} from "@/lib/server/tokens";
 import {q, qOne} from "@/lib/server/db";
-import {sendMessage, tgFetch, syncBotCommands} from "@/lib/server/telegram";
+import {sendMessage, tgFetch, syncBotCommands, runWithMenuEdit} from "@/lib/server/telegram";
 import {drainQueue} from "@/lib/server/notify";
 import {getLinkedAdmin, bindInvitedStaff, handleLinkStart, handleAdminMessage, handleAdminCallback, hasActiveFlow, adminMenu} from "@/lib/server/bot";
 import {handleStudentCallback, handleManageCallback, handleNavCallback} from "@/lib/server/botx";
@@ -213,9 +213,17 @@ export async function POST(req: NextRequest) {
       } else if (data.startsWith("own:")) {
         await handleOwnerCallback(Number(callback.message.chat.id), userId, data);
       } else if (data.startsWith("stu:") ) {
-        await handleStudentCallback(Number(callback.message.chat.id), userId, data);
+        // Student browsing replaces the menu it came from instead of stacking
+        // new messages (files and photos are still sent as new messages).
+        const run = () => handleStudentCallback(Number(callback.message.chat.id), userId, data);
+        if (callback.message.message_id && callback.message.text !== undefined && data !== "stu:stop") {
+          await runWithMenuEdit(Number(callback.message.chat.id), Number(callback.message.message_id), run);
+        } else await run();
       } else if (data === "adm:my" || data.startsWith("it:") || data.startsWith("qmanage:") || data.startsWith("page:my:") || data.startsWith("cw:")) {
         await handleManageCallback(Number(callback.message.chat.id), userId, data);
+      } else if (data === "nav:home" && callback.message.message_id && callback.message.text !== undefined) {
+        await runWithMenuEdit(Number(callback.message.chat.id), Number(callback.message.message_id),
+          () => handleNavCallback(Number(callback.message.chat.id), userId, data));
       } else if (data.startsWith("nav:") || data === "flow:resume" || data === "flow:discard" || (data === "adm:new" || data === "adm:materials") || data === "pdf:new") {
         await handleNavCallback(Number(callback.message.chat.id), userId, data);
       } else if (data.startsWith("draft:") || data.startsWith("ann:") || data.startsWith("adm:") || data.startsWith("pub:") || data.startsWith("lec:") || data.startsWith("q:kind:") || data.startsWith("asg:") || data.startsWith("exam:") || data.startsWith("quiz:")) {
