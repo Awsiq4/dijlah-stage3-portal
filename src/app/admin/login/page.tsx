@@ -78,7 +78,7 @@ function AdminLoginInner(){
   return <div className="ai-layout" style={{maxWidth:420,margin:"40px auto"}}>
     <div className="panel"><div className="panel-body" style={{padding:26}}>
       <div style={{textAlign:"center",marginBottom:14}}>
-        <Image src="/images/department-logo.png" width={986} height={915} alt="" style={{width:56,height:"auto",margin:"0 auto"}}/>
+        <Image src="/images/department-logo.png" width={56} height={52} alt="" style={{width:56,height:"auto",margin:"0 auto"}}/>
       </div>
       <PageHeading title="تسجيل دخول الإدارة" description="للمالك والتدريسيين والممثلين"/>
       {passkeysAvailable&&step==="password"&&!recoveryCodes.length&&<button type="button" className="action-button secondary" style={{width:"100%",marginBottom:16}} onClick={signInWithPasskey} disabled={busy}><KeyRound size={16}/> الدخول بمفتاح</button>}

@@ -36,7 +36,7 @@ export default function SectionOnboarding(){
   if(!visible||pathname==="/about-portal")return null;
   return <div className="onboard-overlay" role="dialog" aria-modal="true" aria-label="اختيار الشعبة الدراسية">
     <div className="onboard-card">
-      <Image className="onboard-logo" src="/images/department-logo.png" width={986} height={915} alt="شعار قسم هندسة الليزر والإلكترونيات البصرية" priority/>
+      <Image className="onboard-logo" src="/images/department-logo.png" width={69} height={64} alt="شعار قسم هندسة الليزر والإلكترونيات البصرية" priority/>
       <h2>مرحباً بك في بوابة طلبة المرحلة الثالثة</h2>
       <p>اختر شعبتك الدراسية حتى نعرض لك الجدول والتبليغات والمعلومات الخاصة بشعبتك.</p>
       <div className="onboard-grid">
