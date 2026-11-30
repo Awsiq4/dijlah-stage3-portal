@@ -843,3 +843,10 @@ hr{border:none;border-top:1px solid var(--border);margin:16px 0}
 .search-box:focus-within{border-color:var(--primary);outline:2px solid var(--ring);outline-offset:1px}
 .search-box svg{flex:none;color:var(--muted)}
 .search-box input{flex:1;min-width:0;border:0;background:transparent;font-size:.95rem;padding:12px 0;outline:none}
+
+/* iOS Safari zooms the page when a focused field's text is under 16px, and
+   often stays zoomed. The base size is 14px, so on phones and touch screens
+   every text field and select gets at least 16px. (Zoom itself stays allowed.) */
+@media (max-width:900px),(pointer:coarse){
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),select,textarea{font-size:max(16px,1em)!important}
+}
