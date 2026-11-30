@@ -220,7 +220,8 @@ export async function POST(req: NextRequest) {
         // Student browsing replaces the menu it came from instead of stacking
         // new messages (files and photos are still sent as new messages).
         const run = () => handleStudentCallback(Number(callback.message.chat.id), userId, data);
-        if (callback.message.message_id && callback.message.text !== undefined && data !== "stu:stop") {
+        if (callback.message.message_id && callback.message.text !== undefined && data !== "stu:stop" &&
+          !data.startsWith("stu:file:") && !data.startsWith("stu:qf:")) {
           await runWithMenuEdit(Number(callback.message.chat.id), Number(callback.message.message_id), run);
         } else await run();
       } else if (data === "adm:my" || data.startsWith("it:") || data.startsWith("qmanage:") || data.startsWith("page:my:") || data.startsWith("cw:")) {

@@ -31,16 +31,22 @@ async function makeDb() {
     await pool.query(`INSERT INTO portal_schedule (id, section, day, start, "end", subject_id, room, kind) VALUES ($1,'A',$2,'09:00','10:35','digital','B606','theory')`, ["s" + day, day]);
   await pool.query(`INSERT INTO portal_exams (id, subject_id, title, type, date, start_time, room, sections, status) VALUES
     ('m1','quantum-mechanics','ميكانيك الكم','Midterm','2099-01-05','12:30','',$1,'confirmed')`, [JSON.stringify(["A","B","C","F"])]);
+  await pool.query(`INSERT INTO portal_lectures (id, subject_id, number, title, file_url, status, sections) VALUES
+    ('l1','quantum-mechanics',1,'محاضرة 1','https://store.example/l1.pdf','published',$1),
+    ('l2','quantum-mechanics',2,'محاضرة 2 لشعبة B','https://store.example/l2.pdf','published',$2)`, [JSON.stringify(["A","B","C","F"]), JSON.stringify(["B"])]);
   await pool.query(`INSERT INTO portal_announcements (id, title, body, scope, section) VALUES ('a1','تبليغ','نص','general','all')`).catch(() => {});
   return pool;
 }
 
 const calls = [];
 let failPhoto = false;
+let failDocument = false;
 globalThis.fetch = async (url, opts) => {
   const method = String(url).split("/").pop();
   calls.push({method, body: JSON.parse(opts.body)});
   if (method === "sendPhoto" && failPhoto) return {ok: false, json: async () => ({ok: false, description: "wrong file"})};
+  if (method === "sendDocument" && failDocument) return {ok: false, json: async () => ({ok: false, description: "file is too big"})};
+  if (method === "sendDocument") return {ok: true, json: async () => ({ok: true, result: {message_id: 2, document: {file_id: "FILE-" + calls.length}}})};
   return {ok: true, json: async () => ({ok: true, result: {message_id: 1}})};
 };
 const {homeMenuFor, handleNavCallback, handleStudentCallback, sendWelcome} = await import("./botx.ts");
@@ -99,4 +105,33 @@ test("design: welcome is a photo card with section buttons, with a text fallback
   await sendWelcome(55);
   assert.deepEqual(calls.map(c => c.method), ["sendPhoto", "sendMessage"]);
   failPhoto = false;
+});
+
+test("files: lectures are buttons that send the PDF into the chat, reusing Telegram's file id", async () => {
+  const pool = await makeDb(); calls.length = 0;
+  await handleStudentCallback(90, 90, "stu:lec:quantum-mechanics");
+  const list = buttons(last());
+  assert.ok(list.some(b => b.callback_data === "stu:file:l1"));
+  assert.ok(!list.some(b => b.callback_data === "stu:file:l2"), "B-only lecture hidden from A");
+  assert.ok(!list.some(b => b.url?.endsWith(".pdf")));
+  calls.length = 0;
+  await handleStudentCallback(90, 90, "stu:file:l1");
+  await handleStudentCallback(90, 90, "stu:file:l1");
+  assert.deepEqual(calls.map(c => [c.method, c.body.document]), [["sendDocument", "https://store.example/l1.pdf"], ["sendDocument", "FILE-1"]]);
+  assert.match(calls[0].body.caption, /محاضرة 1[\s\S]*ميكانيك الكم/);
+  await pool.end();
+});
+
+test("files: other sections' files are refused, and a file Telegram cannot fetch falls back to a link", async () => {
+  const pool = await makeDb(); calls.length = 0;
+  await handleStudentCallback(90, 90, "stu:file:l2");
+  assert.deepEqual(calls.map(c => c.method), ["sendMessage"]);
+  assert.match(last().text, /غير متاح لشعبتك/);
+  calls.length = 0; failDocument = true;
+  await pool.query(`UPDATE portal_lectures SET file_url='https://store.example/big.pdf' WHERE id='l1'`);
+  await handleStudentCallback(90, 90, "stu:file:l1");
+  failDocument = false;
+  assert.deepEqual(calls.map(c => c.method), ["sendDocument", "sendMessage"]);
+  assert.ok(buttons(last()).some(b => b.url === "https://store.example/big.pdf"));
+  await pool.end();
 });

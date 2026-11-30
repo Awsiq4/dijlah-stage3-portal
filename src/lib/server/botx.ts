@@ -2,7 +2,7 @@
 // (إدارة منشوراتي), direct-PDF flow B, draft recovery. All mutations go through
 // publish.ts services -> identical server-side authorization as the website.
 import {q, qOne} from "./db.ts";
-import {sendMessage, sendPhoto} from "./telegram.ts";
+import {sendDocument, sendMessage, sendPhoto} from "./telegram.ts";
 import {PORTAL_BASE_URL} from "./flags.ts";
 import {assignmentDisplayDay,baghdadToday} from "../assignment-date.ts";
 import {formatMidtermDate, midtermCountdown} from "../midterms.ts";
@@ -21,6 +21,27 @@ const backHome = {inline_keyboard: [[{text: "🏠 القائمة الرئيسي�
 const portalButton = (path: string, label = "🌐 فتح في البوابة") => [{text: label, url: PORTAL_BASE_URL + path}];
 const WEEKDAYS = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
 const baghdadWeekday = (offsetDays = 0) => new Date(Date.now() + 3 * 3_600_000 + offsetDays * 86_400_000).getUTCDay();
+
+// Telegram file ids of documents already sent, so the same lecture is
+// forwarded instantly next time instead of being fetched from storage again.
+const sentFileIds = new Map<string, string>();
+
+// Sends a stored lecture, summary or past-exam file as a Telegram document;
+// if Telegram cannot fetch it (e.g. too large), offers the link instead.
+async function sendStoredFile(chatId: number, file: {title: string; url: string; subject?: string | null; portalPath: string}): Promise<void> {
+  const absolute = new URL(file.url, PORTAL_BASE_URL).toString();
+  const caption = `📄 <b>${escapeHtml(file.title)}</b>${file.subject ? "\n📘 " + escapeHtml(file.subject) : ""}`;
+  const markup = {inline_keyboard: [portalButton(file.portalPath), ...backHome.inline_keyboard]};
+  const cached = sentFileIds.get(absolute);
+  let result = await sendDocument(chatId, cached || absolute, {caption, parseMode: "HTML", replyMarkup: markup});
+  if (!result.ok && cached) { sentFileIds.delete(absolute); result = await sendDocument(chatId, absolute, {caption, parseMode: "HTML", replyMarkup: markup}); }
+  if (result.ok) {
+    const id = result.result?.document?.file_id;
+    if (id) sentFileIds.set(absolute, id);
+    return;
+  }
+  await sendMessage(chatId, `${caption}\n\nالملف كبير على الإرسال المباشر، تگدر تفتحه من الرابط:`, {parseMode: "HTML", replyMarkup: {inline_keyboard: [[{text: "📎 فتح الملف", url: absolute}], ...markup.inline_keyboard]}});
+}
 
 // One line per lecture slot: time, subject, kind, room and any change.
 function slotLine(r: Record<string, unknown>): string {
@@ -117,9 +138,29 @@ export async function handleStudentCallback(chatId: number, userId: number, data
     const subj = data.slice(8);
     const all = await q<Record<string, unknown>>(`SELECT id, number, title, file_url, sections FROM portal_lectures WHERE archived_at IS NULL AND status='published' AND subject_id=$1 AND material_kind='lecture' ORDER BY number`, [subj]);
     const vis = all.filter(r => !Array.isArray(r.sections) || r.sections.includes(sec));
-    const text = vis.length ? vis.map(r => `• محاضرة ${r.number}: ${r.title} — ${PORTAL_BASE_URL}/subjects/${subj}`).join("\n") : "لا توجد محاضرات منشورة لهذه المادة بعد.";
-
-    await sendMessage(chatId, `📚 محاضرات وملازم المادة:\n\n${text}`.slice(0, 3500), {replyMarkup: {inline_keyboard: [...vis.slice(0, 20).map(r => [{text: "📎 " + String(r.title).slice(0, 40), url: new URL(String(r.file_url), PORTAL_BASE_URL).toString()}]), ...backHome.inline_keyboard]}});
+    const subject = await qOne<{name: string}>(`SELECT name FROM portal_subjects WHERE id=$1`, [subj]);
+    const text = vis.length ? `اضغط على المحاضرة وراح توصلك كملف هنا 👇` : "لا توجد محاضرات منشورة لهذه المادة بعد.";
+    await sendMessage(chatId, `📚 <b>${escapeHtml(subject?.name || "المادة")}</b> — ${vis.length} محاضرة\n\n${text}`, {parseMode: "HTML", replyMarkup: {inline_keyboard: [
+      ...vis.slice(0, 20).map(r => [{text: `📄 ${r.number}. ${String(r.title).slice(0, 40)}`, callback_data: "stu:file:" + r.id}]),
+      portalButton("/subjects/" + encodeURIComponent(subj)),
+      [{text: "🔙 المواد", callback_data: "stu:lec"}, ...backHome.inline_keyboard[0]]]}});
+    return;
+  }
+  if (data.startsWith("stu:file:")) {
+    const row = await qOne<{id: string; title: string; file_url: string; sections: unknown; subject_name: string | null}>(`SELECT l.id, l.title, l.file_url, l.sections, p.name AS subject_name
+      FROM portal_lectures l LEFT JOIN portal_subjects p ON p.id=l.subject_id
+      WHERE l.id=$1 AND l.archived_at IS NULL AND l.status='published'`, [data.slice("stu:file:".length)]);
+    const sections = Array.isArray(row?.sections) ? row.sections as string[] : null;
+    if (!row || !row.file_url || (sections && !sections.includes(sec))) { await sendMessage(chatId, "الملف غير متاح لشعبتك.", {replyMarkup: backHome}); return; }
+    await sendStoredFile(chatId, {title: row.title, url: row.file_url, subject: row.subject_name, portalPath: "/lectures/" + encodeURIComponent(row.id)});
+    return;
+  }
+  if (data.startsWith("stu:qf:")) {
+    const row = await qOne<{id: string; title: string; file_url: string; subject_name: string | null}>(`SELECT q.id, q.title, q.file_url, p.name AS subject_name
+      FROM portal_past_questions q LEFT JOIN portal_subjects p ON p.id=q.subject_id
+      WHERE q.id=$1 AND q.archived_at IS NULL AND q.sections @> $2::jsonb`, [data.slice("stu:qf:".length), JSON.stringify([sec])]);
+    if (!row?.file_url) { await sendMessage(chatId, "الملف غير متاح لشعبتك.", {replyMarkup: backHome}); return; }
+    await sendStoredFile(chatId, {title: row.title, url: row.file_url, subject: row.subject_name, portalPath: "/questions/" + encodeURIComponent(row.id)});
     return;
   }
   if (data === "stu:resources") {
@@ -143,7 +184,7 @@ export async function handleStudentCallback(chatId: number, userId: number, data
       WHERE subject_id=$1 AND material_kind='summary' AND status='published' AND archived_at IS NULL ORDER BY created_at DESC LIMIT 50`, [subjectId]);
     const visible = rows.filter(row => Array.isArray(row.sections) && row.sections.includes(sec)).slice(0, 20);
     await sendMessage(chatId, visible.length ? "📝 ملخصات المادة — اختر الملف:" : "لا توجد ملخصات منشورة لشعبتك حالياً.", {replyMarkup: {inline_keyboard: [
-      ...visible.map(row => [{text: "📎 " + row.title.slice(0, 38), url: row.file_url}]), ...backHome.inline_keyboard,
+      ...visible.map(row => [{text: "📄 " + row.title.slice(0, 38), callback_data: "stu:file:" + row.id}]), ...backHome.inline_keyboard,
     ]}});
     return;
   }
@@ -164,7 +205,7 @@ export async function handleStudentCallback(chatId: number, userId: number, data
     await sendMessage(chatId, rows.length ? `📑 أسئلة ${EXAM_KINDS[kind]} السابقة — اختر الملف:` : await questionBankReady()
       ? "لا توجد أسئلة منشورة من هذا النوع لشعبتك حالياً."
       : "⏳ بنك الأسئلة قيد الإعداد.", {replyMarkup: {inline_keyboard: [
-      ...rows.map(item=>[{text: "📎 " + item.title.slice(0, 40), url: item.file_url}]),
+      ...rows.map(item=>[{text: "📄 " + item.title.slice(0, 40), callback_data: "stu:qf:" + item.id}]),
       [{text: "🔙 أنواع الامتحانات", callback_data: "stu:bank:" + subjectId}],
       ...backHome.inline_keyboard,
     ]}});
