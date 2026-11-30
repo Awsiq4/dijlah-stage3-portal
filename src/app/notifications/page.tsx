@@ -4,6 +4,7 @@ import {usePortal} from "@/lib/storage";
 import {SECTIONS} from "@/lib/seed";
 import {Badge,Empty,ExternalLink,PageHeading} from "@/components/UI";
 import TelegramCard from "@/components/TelegramCard";
+import WebPushCard from "@/components/WebPushCard";
 
 const REP_CHANNEL={name:"قناة مندوب المرحلة — إعلانات عامة",link:"https://t.me/laserandopto1"};
 
@@ -18,6 +19,7 @@ export default function Notifications(){
       <div className="panel-heading"><h2><BellRing size={19}/> الإشعارات التلقائية</h2></div>
       <div className="panel-body">
         <TelegramCard/>
+        <WebPushCard/>
         <p className="subtle small">اشتراك طوعي عبر بوت التليجرام الرسمي — بدون حساب. تستلم إشعارات حسب شعبتك ({section}) وتفضيلاتك. يمكنك الإيقاف في أي وقت من البوت (/stop).</p>
         <p className="subtle small">الحالات: مفعّلة ✅ / غير مفعّلة بعد (الـflag) / غير متوفرة (قاعدة البيانات غير مهيأة).</p>
       </div>

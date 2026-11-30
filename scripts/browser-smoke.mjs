@@ -19,7 +19,11 @@ let server, browser;
 
 before(async () => {
   // Own process group, so the whole tree (npx → next-server) is stopped afterwards.
-  server = spawn("npx", ["next", "start", "-p", String(PORT)], {stdio: "ignore", detached: true, env: {...process.env, NODE_ENV: "production"}});
+  // Test-only VAPID keys so the browser-notification card is enabled.
+  const {default: webpush} = await import("web-push");
+  const vapid = webpush.generateVAPIDKeys();
+  server = spawn("npx", ["next", "start", "-p", String(PORT)], {stdio: "ignore", detached: true,
+    env: {...process.env, NODE_ENV: "production", VAPID_PUBLIC_KEY: vapid.publicKey, VAPID_PRIVATE_KEY: vapid.privateKey}});
   for (let i = 0; i < 120; i++) {
     try { if ((await fetch(BASE + "/robots.txt")).ok) break; } catch { /* not up yet */ }
     await new Promise(resolve => setTimeout(resolve, 500));
@@ -154,6 +158,27 @@ for (const dark of [false, true]) test(`accessibility: key pages have no axe vio
     for (const v of result.violations) problems.push(`${path} ${v.id}: ${v.nodes.slice(0, 3).map(n => n.target.join(" ")).join(", ")}`);
   }
   assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("browser notifications: the card offers to turn them on; the API refuses other sites and bad subscriptions", async () => {
+  const {page, context} = await openPage();
+  await context.grantPermissions(["notifications"], {origin: BASE}); // headless Chromium denies by default
+  await visit(page, "/notifications");
+  await page.getByText("إشعارات المتصفح").waitFor();
+  await page.waitForFunction(() => document.querySelector(".web-push-card")?.getAttribute("data-state") !== "loading");
+  // Headless Chromium reports notifications as denied even when granted, so
+  // accept either the enable button or the "blocked" guidance.
+  const state = await page.locator(".web-push-card").getAttribute("data-state");
+  assert.ok(["off", "denied"].includes(state), state);
+  if (state === "off") assert.equal(await page.getByRole("button", {name: "تفعيل", exact: true}).count(), 1);
+  else assert.match(await page.locator(".web-push-card").innerText(), /محظورة/);
+  const config = await (await fetch(BASE + "/api/push")).json();
+  assert.equal(config.enabled, true);
+  const post = (body, origin) => fetch(BASE + "/api/push/subscribe", {method: "POST", headers: {"content-type": "application/json", ...(origin ? {origin} : {})}, body: JSON.stringify(body)});
+  const good = {endpoint: "https://fcm.googleapis.com/push/x", keys: {p256dh: "B" + "x".repeat(86), auth: "a".repeat(22)}};
+  assert.equal((await post({subscription: good, section: "A"}, "https://evil.example")).status, 403);
+  assert.equal((await post({subscription: {...good, endpoint: "https://evil.example/x"}, section: "A"}, BASE)).status, 400);
   await context.close();
 });
 

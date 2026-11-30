@@ -105,3 +105,22 @@ self.addEventListener("fetch", event => {
   if (isStatic(url.pathname)) return event.respondWith(staticAsset(request));
   if (isDocument(url.pathname)) return event.respondWith(networkFirst(request, STATIC));
 });
+
+// Browser notifications (Web Push): show them, and open the page on tap.
+self.addEventListener("push", event => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch { data = {body: event.data && event.data.text()}; }
+  event.waitUntil(self.registration.showNotification(data.title || "بوابة المرحلة الثالثة", {
+    body: data.body || "", tag: data.tag, data: {url: data.url || "/"}, lang: "ar", dir: "rtl",
+    icon: "/icons/portal-192.png", badge: "/icons/portal-192.png",
+  }));
+});
+
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  const target = new URL((event.notification.data && event.notification.data.url) || "/", self.location.origin).href;
+  event.waitUntil(self.clients.matchAll({type: "window", includeUncontrolled: true}).then(windows => {
+    for (const client of windows) if (client.url === target && "focus" in client) return client.focus();
+    return self.clients.openWindow(target);
+  }));
+});
