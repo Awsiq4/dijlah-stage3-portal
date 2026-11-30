@@ -7,6 +7,8 @@ import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {readFileSync} from "node:fs";
 import {chromium} from "playwright";
+import {createRequire} from "node:module";
+const axePath = createRequire(import.meta.url).resolve("axe-core/axe.min.js");
 
 const PORT = 3300;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -136,6 +138,23 @@ test("lectures added since the last visit are marked new, and stay marked on rel
   await visit(first.page, "/subjects");
   assert.equal(await first.page.locator(".subject-new").count(), 0, "first visit: nothing is new");
   await first.context.close();
+});
+
+// WCAG 2 A/AA plus axe best practices, in light and dark mode, with new
+// badges showing. Any violation fails CI.
+for (const dark of [false, true]) test(`accessibility: key pages have no axe violations (${dark ? "dark" : "light"})`, async () => {
+  const {page, context} = await openPage({dark, lastVisit: Date.parse("2026-11-13T00:00:00Z")});
+  const problems = [];
+  for (const path of ["/", "/subjects", "/subjects/quantum-mechanics", "/schedule", "/exams?tab=midterms", "/this-week", "/search?q=%D9%85%D9%8A%D9%83", "/more", "/announcements", "/support", "/saved", "/no-such-page"]) {
+    await page.goto(BASE + path);
+    await page.waitForFunction(() => !document.querySelector(".portal-content-loading"), null, {timeout: 15000});
+    await page.waitForTimeout(400); // let the theme transition finish before measuring contrast
+    await page.addScriptTag({path: axePath});
+    const result = await page.evaluate(() => window.axe.run(document, {runOnly: ["wcag2a", "wcag2aa", "best-practice"]}));
+    for (const v of result.violations) problems.push(`${path} ${v.id}: ${v.nodes.slice(0, 3).map(n => n.target.join(" ")).join(", ")}`);
+  }
+  assert.deepEqual(problems, []);
+  await context.close();
 });
 
 test("header fits on a 360px phone", async () => {
