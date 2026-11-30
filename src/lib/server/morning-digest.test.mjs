@@ -33,8 +33,8 @@ test("digest: lists the section's lectures in order, exams first, nothing on a f
   assert.match(body, /^الثلاثاء · الشعبة A/);
   const lines = body.split("\n").filter(Boolean);
   assert.match(lines[1], /📝 امتحان المد: ميكانيك الكم · 12:30/);
-  assert.match(lines[2], /09:00–10:35 · الإلكترونيات البصرية .* — ❌ ملغاة/);
-  assert.match(lines[3], /11:30–13:55 · البصريات اللاخطية/);
+  assert.match(lines[2], /\u206609:00–10:35\u2069 · الإلكترونيات البصرية .* — ❌ ملغاة/);
+  assert.match(lines[3], /\u206611:30–13:55\u2069 · البصريات اللاخطية/);
   assert.doesNotMatch(body, /الشعبة B/);
   assert.equal(digestBody("A", 1, slots, []), null);
 });

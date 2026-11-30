@@ -7,8 +7,9 @@ import {q, qOne} from "@/lib/server/db";
 import {sendMessage, tgFetch, syncBotCommands, runWithMenuEdit} from "@/lib/server/telegram";
 import {drainQueue} from "@/lib/server/notify";
 import {getLinkedAdmin, bindInvitedStaff, handleLinkStart, handleAdminMessage, handleAdminCallback, hasActiveFlow, adminMenu} from "@/lib/server/bot";
-import {handleStudentCallback, handleManageCallback, handleNavCallback, sendWelcome} from "@/lib/server/botx";
+import {handleStudentCallback, handleManageCallback, handleNavCallback, sendStartCard} from "@/lib/server/botx";
 import {botSearch, inlineResults, searchReply} from "@/lib/server/bot-search";
+import {PREF_LABELS, prefOn, prefsKeyboard, sectionKeyboard, SECTIONS} from "@/lib/server/bot-keyboards";
 import {handleOwnerCallback} from "@/lib/server/botowner";
 import {registerUser, notifyOwnerNewUser, touchActivity, isBotOwner} from "@/lib/server/registry";
 import {listUsers} from "@/lib/server/analytics";
@@ -17,12 +18,6 @@ import {recordBotActivity} from "@/lib/server/owner-intelligence";
 import {redeemSiteSupport,clearSupportDraft,receiveSupportMessage,handleSupportCallback,wakeSupportDelivery} from "@/lib/server/botsupport";
 
 export const dynamic = "force-dynamic";
-
-const SECTIONS = ["A", "B", "C", "F"] as const;
-const PREF_LABELS: Record<string, string> = {lectures: "المحاضرات", exams: "الامتحانات والكوزات", announcements: "التبليغات", schedule: "تغييرات الجدول", assignments: "الواجبات", digest: "جدول اليوم كل صباح (7:00)", weekly: "ملخص الأسبوع الجاي (الخميس)"};
-// Opt-in preferences are off until the student turns them on; the rest default to on.
-const OPT_IN = new Set(["digest", "weekly"]);
-const prefOn = (prefs: Record<string, boolean>, key: string) => OPT_IN.has(key) ? prefs[key] === true : prefs[key] !== false;
 
 const HELP = `🤖 بوت بوابة طلبة المرحلة الثالثة
 
@@ -33,18 +28,6 @@ const HELP = `🤖 بوت بوابة طلبة المرحلة الثالثة
 /status — حالة الاشتراك
 /stop — إيقاف الإشعارات
 /help — مساعدة`;
-
-function sectionKeyboard() {
-  return {inline_keyboard: SECTIONS.map(s => [{text: `شعبة ${s}`, callback_data: `sec:${s}`}]), one_time_keyboard: true};
-}
-function prefsKeyboard(prefs: Record<string, boolean>) {
-  return {
-    inline_keyboard: Object.entries(PREF_LABELS).map(([k, label]) => [{
-      text: `${prefOn(prefs, k) ? "✅" : "❌"} ${label}`,
-      callback_data: `pref:${k}`,
-    }]),
-  };
-}
 
 async function upsertSubscriber(chatId: number, userId: number | undefined, username: string | undefined, section: string) {
   await q(
@@ -84,7 +67,7 @@ async function handleCommand(chatId: number, text: string, arg: string, from?: {
       `SELECT prefs FROM tg_subscribers WHERE chat_id=$1 AND status='active'`, [chatId]
     );
     if (!row) { await sendMessage(chatId, "أنت غير مشترك حاليًا. استخدم /start للاشتراك أولًا."); return; }
-    await sendMessage(chatId, "⚙️ إعدادات الإشعارات — اضغط للتبديل:", {replyMarkup: prefsKeyboard(row.prefs || {})});
+    await sendMessage(chatId, "⚙️ إعدادات الإشعارات — اضغط للتبديل:", {replyMarkup: prefsKeyboard(row.prefs || {}, true)});
     return;
   }
   if (cmd === "/status") {
@@ -122,7 +105,7 @@ async function handleCallback(chatId: number, data: string, from?: {id?: number;
     const current = row.prefs || {};
     const prefs = {...Object.fromEntries(Object.keys(PREF_LABELS).map(k => [k, prefOn(current, k)])), [key]: !prefOn(current, key)};
     await q(`UPDATE tg_subscribers SET prefs=$2, updated_at=now() WHERE chat_id=$1`, [chatId, JSON.stringify(prefs)]);
-    await sendMessage(chatId, "⚙️ تم تحديث الإعدادات:", {replyMarkup: prefsKeyboard(prefs)});
+    await sendMessage(chatId, "⚙️ تم تحديث الإعدادات:", {replyMarkup: prefsKeyboard(prefs, true)});
   }
 }
 
@@ -186,10 +169,9 @@ export async function POST(req: NextRequest) {
           if (reg.isNew) {
             await notifyOwnerNewUser({...reg, username: message.from?.username, first_name: message.from?.first_name, last_name: message.from?.last_name});
           }
-          // A brand-new student (no section yet, not staff) gets the portal card
-          // with the section buttons; everyone else gets the home menu.
-          const known = await qOne<{section: string}>(`SELECT section FROM tg_subscribers WHERE chat_id=$1`, [Number(message.chat.id)]);
-          if (!admin && !known?.section && !isBotOwner(Number(message.from?.id || 0))) await sendWelcome(Number(message.chat.id));
+          // /start shows everyone the portal card (menu depends on who they are);
+          // /menu stays a plain text menu so the photo is not repeated.
+          if (text.trim().split("@")[0] === "/start") await sendStartCard(Number(message.chat.id), Number(message.from?.id || message.chat.id));
           else await handleNavCallback(Number(message.chat.id), Number(message.from?.id || message.chat.id), "nav:home");
         } else if (admin && (await hasActiveFlow(Number(message.chat.id)))) {
           await handleAdminMessage(Number(message.chat.id), Number(message.from.id), text, attachment);
@@ -255,6 +237,10 @@ export async function POST(req: NextRequest) {
         await handleAdminCallback(Number(callback.message.chat.id), userId, data, eventIds => {
           after(() => drainQueue(200, eventIds).then(() => undefined));
         });
+      } else if ((data.startsWith("pref:") || data.startsWith("sec:")) && callback.message.message_id && callback.message.text !== undefined) {
+        // Toggling a preference or picking a section updates the same message.
+        await runWithMenuEdit(Number(callback.message.chat.id), Number(callback.message.message_id),
+          () => handleCallback(Number(callback.message.chat.id), data, callback.from));
       } else {
         await handleCallback(Number(callback.message.chat.id), data, callback.from);
       }

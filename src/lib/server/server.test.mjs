@@ -108,7 +108,7 @@ test("backoff: exponential with cap, respects retry_after, caps attempts", () =>
 });
 
 
-test("Telegram Calm Academic: student and publisher menus use restrained primary accents", () => {
+test("Telegram buttons: only each screen's main actions are blue", () => {
   const input = {inline_keyboard: [
     [{text: "📢 التبليغات", callback_data: "stu:ann"}],
     [{text: "📚 المحاضرات", callback_data: "stu:lec"}],
@@ -121,7 +121,7 @@ test("Telegram Calm Academic: student and publisher menus use restrained primary
   ]};
   const output = styleTelegramReplyMarkup(input);
   assert.deepEqual(output.inline_keyboard.flat().map(b => b.style || null),
-    ["primary", "primary", null, null, "primary", "primary", null, null]);
+    [null, null, "primary", "primary", "primary", null, null, null]);
   assert.deepEqual(input.inline_keyboard.flat().map(b => b.style || null), Array(8).fill(null));
   assert.deepEqual(styleTelegramReplyMarkup(output), output);
 });
@@ -146,8 +146,13 @@ test("Telegram Calm Academic: publish, deletion, support and owner use semantic 
     ["own:notif:toggle", "⛔ تعطيل", "danger"],
     ["stu:stop", "🚫 إلغاء الاشتراك", "danger"],
     ["sec:B", "🔔 إعادة تفعيل الإشعارات", "success"],
-    ["sec:A", "شعبة A", null],
+    ["sec:A", "شعبة A", "primary"],
     ["pref:announcements", "✅ التبليغات", null],
+    ["pref:announcements", "⬜ التبليغات", null],
+    ["stu:sched:week", "● الأسبوع", "primary"],
+    ["stu:sched:today", "اليوم", null],
+    ["nav:home", "🏠 الرئيسية", null],
+    ["stu:lec", "🔙 المواد", null],
     ["flow:resume", "▶️ استئناف المسودة", "primary"],
     ["it:arch:lectures:123", "♻️ استعادة", "success"],
     ["it:arch:lectures:123", "🗄 أرشفة", null],
@@ -155,6 +160,11 @@ test("Telegram Calm Academic: publish, deletion, support and owner use semantic 
   for (const [callback_data, text, expected] of examples) {
     assert.equal(styleForTelegramButton({callback_data, text}), expected, callback_data + " / " + text);
   }
+});
+
+test("Telegram buttons: the Mini App button is green and plain links stay neutral", () => {
+  assert.equal(styleForTelegramButton({text: "📱 فتح البوابة كاملة", web_app: {url: "https://dj3.top"}}), "success");
+  assert.equal(styleForTelegramButton({text: "🌐 فتح في البوابة", url: "https://dj3.top/exams"}), null);
 });
 
 test("Telegram Calm Academic: styles never change callbacks, URLs or subscription preferences", () => {
