@@ -7,7 +7,7 @@ import {q, qOne} from "@/lib/server/db";
 import {sendMessage, tgFetch, syncBotCommands, runWithMenuEdit} from "@/lib/server/telegram";
 import {drainQueue} from "@/lib/server/notify";
 import {getLinkedAdmin, bindInvitedStaff, handleLinkStart, handleAdminMessage, handleAdminCallback, hasActiveFlow, adminMenu} from "@/lib/server/bot";
-import {handleStudentCallback, handleManageCallback, handleNavCallback} from "@/lib/server/botx";
+import {handleStudentCallback, handleManageCallback, handleNavCallback, sendWelcome} from "@/lib/server/botx";
 import {handleOwnerCallback} from "@/lib/server/botowner";
 import {registerUser, notifyOwnerNewUser, touchActivity, isBotOwner} from "@/lib/server/registry";
 import {listUsers} from "@/lib/server/analytics";
@@ -174,7 +174,11 @@ export async function POST(req: NextRequest) {
           if (reg.isNew) {
             await notifyOwnerNewUser({...reg, username: message.from?.username, first_name: message.from?.first_name, last_name: message.from?.last_name});
           }
-          await handleNavCallback(Number(message.chat.id), Number(message.from?.id || message.chat.id), "nav:home");
+          // A brand-new student (no section yet, not staff) gets the portal card
+          // with the section buttons; everyone else gets the home menu.
+          const known = await qOne<{section: string}>(`SELECT section FROM tg_subscribers WHERE chat_id=$1`, [Number(message.chat.id)]);
+          if (!admin && !known?.section && !isBotOwner(Number(message.from?.id || 0))) await sendWelcome(Number(message.chat.id));
+          else await handleNavCallback(Number(message.chat.id), Number(message.from?.id || message.chat.id), "nav:home");
         } else if (admin && (await hasActiveFlow(Number(message.chat.id)))) {
           await handleAdminMessage(Number(message.chat.id), Number(message.from.id), text, attachment);
         } else {

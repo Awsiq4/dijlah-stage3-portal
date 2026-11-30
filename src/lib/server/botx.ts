@@ -2,9 +2,10 @@
 // (إدارة منشوراتي), direct-PDF flow B, draft recovery. All mutations go through
 // publish.ts services -> identical server-side authorization as the website.
 import {q, qOne} from "./db.ts";
-import {sendMessage} from "./telegram.ts";
+import {sendMessage, sendPhoto} from "./telegram.ts";
 import {PORTAL_BASE_URL} from "./flags.ts";
 import {assignmentDisplayDay,baghdadToday} from "../assignment-date.ts";
+import {formatMidtermDate, midtermCountdown} from "../midterms.ts";
 import type {AdminInfo} from "./rbac.ts";
 import {isActive, canUseTelegramPublishing, SECTIONS} from "./rbac.ts";
 import {
@@ -17,6 +18,46 @@ import {getLinkedAdmin, hasActiveFlow, adminMenu, resumeDraft, escapeHtml} from 
 import {EXAM_KINDS, listPastQuestions, listOwnQuestions, getOwnPastQuestion, modifyPastQuestion, questionBankReady, validExamKind} from "./bot-question-bank.ts";
 
 const backHome = {inline_keyboard: [[{text: "🏠 القائمة الرئيسية", callback_data: "nav:home"}]]};
+const portalButton = (path: string, label = "🌐 فتح في البوابة") => [{text: label, url: PORTAL_BASE_URL + path}];
+const WEEKDAYS = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+const baghdadWeekday = (offsetDays = 0) => new Date(Date.now() + 3 * 3_600_000 + offsetDays * 86_400_000).getUTCDay();
+
+// One line per lecture slot: time, subject, kind, room and any change.
+function slotLine(r: Record<string, unknown>): string {
+  const status = r.status === "cancelled" ? " — ❌ ملغاة" : r.status === "moved" ? " — ⚠️ موعد منقول" : r.status === "extra" ? " — ➕ إضافية" : "";
+  return `🕘 ${r.start}–${r.end} · ${r.subject_id} (${r.kind === "practical" ? "عملي" : "نظري"})${r.room ? " · " + r.room : ""}${status}`;
+}
+
+// Welcome shown on the home menu: section, today's lectures and the next exam.
+export async function studentGreeting(sec: string): Promise<string> {
+  const today = baghdadToday();
+  const [slots, exam] = await Promise.all([
+    q<{n: number}>(`SELECT count(*)::int AS n FROM portal_schedule WHERE section=$1 AND day=$2 AND status <> 'cancelled'`, [sec, baghdadWeekday()]),
+    qOne<{title: string; date: string; start_time: string; subject_name: string | null}>(`SELECT e.title, e.date, e.start_time, p.name AS subject_name
+      FROM portal_exams e LEFT JOIN portal_subjects p ON p.id=e.subject_id
+      WHERE e.archived_at IS NULL AND e.status <> 'cancelled' AND e.sections @> $1::jsonb AND e.date >= $2::text
+      ORDER BY e.date, e.start_time LIMIT 1`, [JSON.stringify([sec]), today]),
+  ]);
+  const count = Number(slots[0]?.n || 0);
+  const lines = [`🎓 <b>بوابة المرحلة الثالثة</b> · الشعبة ${escapeHtml(sec)}`, ""];
+  lines.push(count ? `📅 اليوم (${WEEKDAYS[baghdadWeekday()]}): ${count === 1 ? "محاضرة وحدة" : count === 2 ? "محاضرتين" : count + " محاضرات"}` : `📅 اليوم (${WEEKDAYS[baghdadWeekday()]}): ماكو محاضرات`);
+  if (exam) {
+    const when = midtermCountdown({date: exam.date, startTime: exam.start_time}, new Date()) || formatMidtermDate(exam.date);
+    lines.push(`📝 أقرب امتحان: ${escapeHtml(exam.subject_name || exam.title)} — ${escapeHtml(when)}`);
+  }
+  lines.push("", "اختر من القائمة، أو اكتب أي كلمة للبحث 🔍");
+  return lines.join("\n");
+}
+
+// First /start for a student without a section: the portal card plus the
+// section buttons. Falls back to plain text if the photo cannot be sent.
+export async function sendWelcome(chatId: number): Promise<void> {
+  const caption = "👋 أهلًا بك في بوت <b>بوابة طلبة المرحلة الثالثة</b>\nهندسة الليزر والإلكترونيات البصرية · جامعة دجلة\n\n" +
+    "📚 المحاضرات والملازم · 🗓 جدول شعبتك · 📝 الامتحانات\n🔔 تذكير قبل كل امتحان وإشعار بكل جديد\n\nاختر شعبتك حتى نبدي:";
+  const keyboard = {inline_keyboard: [SECTIONS.slice(0, 2).map(x => ({text: "شعبة " + x, callback_data: "sec:" + x})), SECTIONS.slice(2).map(x => ({text: "شعبة " + x, callback_data: "sec:" + x}))]};
+  const photo = await sendPhoto(chatId, PORTAL_BASE_URL + "/images/og-image.jpg", caption, {parseMode: "HTML", replyMarkup: keyboard});
+  if (!photo.ok) await sendMessage(chatId, caption, {parseMode: "HTML", replyMarkup: keyboard});
+}
 const PER_PAGE = 5;
 
 // ---------- home menus ----------
@@ -34,13 +75,11 @@ export function homeMenuFor(admin: AdminInfo | null, isSubscriber: boolean, tele
     ]};
   }
   return {inline_keyboard: [
-    [{text: "📢 التبليغات", callback_data: "stu:ann"}],
-    [{text: "📚 المحاضرات والملازم", callback_data: "stu:lec"}],
-    [{text: "📂 الملخصات وبنك الأسئلة", callback_data: "stu:resources"}],
-    [{text: "🗓 جدول شعبتي", callback_data: "stu:sched"}],
-    [{text: "📝 الامتحانات والواجبات", callback_data: "stu:exams"}],
-    [{text: "⚙️ إعدادات الإشعارات", callback_data: "stu:prefs"}],
-    [{text: "❓ مساعدة", callback_data: "stu:help"}],
+    [{text: "🗓 جدول شعبتي", callback_data: "stu:sched"}, {text: "📝 الامتحانات والواجبات", callback_data: "stu:exams"}],
+    [{text: "📚 المحاضرات والملازم", callback_data: "stu:lec"}, {text: "📂 الملخصات وبنك الأسئلة", callback_data: "stu:resources"}],
+    [{text: "📢 التبليغات", callback_data: "stu:ann"}, {text: "🔍 بحث", callback_data: "stu:search"}],
+    [{text: "⚙️ الإعدادات", callback_data: "stu:prefs"}, {text: "❓ مساعدة", callback_data: "stu:help"}],
+    [{text: "📱 فتح البوابة", web_app: {url: PORTAL_BASE_URL}}],
     ...ownerBtn,
   ]};
 }
@@ -56,13 +95,13 @@ export async function handleStudentCallback(chatId: number, userId: number, data
   if (!sec && !["stu:home", "stu:help", "stu:sec"].includes(data)) { await sendMessage(chatId, "اختر شعبتك أولًا:", {replyMarkup: {inline_keyboard: SECTIONS.map(x => [{text: "شعبة " + x, callback_data: "sec:" + x}])}}); return; }
   if (data === "stu:home") {
     const admin = await getLinkedAdmin(userId);
-    await sendMessage(chatId, "مرحبًا بك في بوابة المرحلة الثالثة 🌟\nاختر من القائمة:", {replyMarkup: homeMenuFor(null, true, userId)});
+    await sendMessage(chatId, sec ? await studentGreeting(sec) : "مرحبًا بك في بوابة المرحلة الثالثة 🌟\nاختر من القائمة:", {parseMode: "HTML", replyMarkup: homeMenuFor(null, true, userId)});
     return;
   }
   if (data === "stu:ann") {
     const rows = await q<Record<string, unknown>>(`SELECT id, title, section, published_at FROM portal_announcements WHERE archived_at IS NULL AND (scope='general' OR section='all' OR section=$1) ORDER BY published_at DESC LIMIT 8`, [sec]);
     const text = rows.length ? rows.map(r => `📢 ${r.title} — ${r.section === "all" ? "جميع الشعب" : "شعبة " + r.section}`).join("\n") : "لا توجد تبليغات حاليًا.";
-    await sendMessage(chatId, `📢 التبليغات (شعبتك: ${sec}):\n\n${text}\n\n🔗 الموقع: ${PORTAL_BASE_URL}/announcements`, {replyMarkup: {inline_keyboard: [...rows.map(r => [{text: String(r.title).slice(0, 45), callback_data: "stu:read:" + r.id}]), ...backHome.inline_keyboard]}});
+    await sendMessage(chatId, `📢 التبليغات (شعبتك: ${sec}):\n\n${text}`, {replyMarkup: {inline_keyboard: [...rows.map(r => [{text: String(r.title).slice(0, 45), callback_data: "stu:read:" + r.id}]), portalButton("/announcements"), ...backHome.inline_keyboard]}});
     return;
   }
   if (data.startsWith("stu:read:")) {
@@ -135,38 +174,51 @@ export async function handleStudentCallback(chatId: number, userId: number, data
     await sendMessage(chatId, "أي جدول تريد؟", {replyMarkup: {inline_keyboard: [[{text: "اليوم", callback_data: "stu:sched:today"}, {text: "غدًا", callback_data: "stu:sched:tomorrow"}], [{text: "الأسبوع كاملًا", callback_data: "stu:sched:week"}], ...backHome.inline_keyboard]}}); return;
   }
   if (data.startsWith("stu:sched:")) {
-    const rows = await q<Record<string, unknown>>(`SELECT s.day, s.start, s."end", COALESCE(p.name,s.subject_id) AS subject_id, s.room, s.kind FROM portal_schedule s LEFT JOIN portal_subjects p ON p.id=s.subject_id WHERE s.section=$1 ORDER BY s.day, s.start`, [sec]);
+    const rows = await q<Record<string, unknown>>(`SELECT s.day, s.start, s."end", COALESCE(p.name,s.subject_id) AS subject_id, s.room, s.kind, s.status FROM portal_schedule s LEFT JOIN portal_subjects p ON p.id=s.subject_id WHERE s.section=$1 ORDER BY s.day, s.start`, [sec]);
     const DAYS: Record<string, string> = {"6": "السبت", "0": "الأحد", "1": "الاثنين", "2": "الثلاثاء", "3": "الأربعاء", "4": "الخميس", "5": "الجمعة"};
     const weekday = new Intl.DateTimeFormat("en-US", {timeZone:"Asia/Baghdad", weekday:"short"}).format(new Date());
     const today = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(weekday);
     const visible = data.endsWith(":week") ? rows : rows.filter(r => Number(r.day) === (today + (data.endsWith(":tomorrow") ? 1 : 0)) % 7);
-    const text = visible.length ? visible.map(r => `${DAYS[String(r.day)] || r.day} ${r.start}–${r.end} — ${r.subject_id} ${r.room ? "· " + r.room : ""}`).join("\n") : "لا توجد محاضرات لهذا اليوم أو لم يُنشر الجدول بعد.";
-    await sendMessage(chatId, `🗓 جدول شعبة ${sec}:\n\n${text}\n\n🔗 ${PORTAL_BASE_URL}/schedule`, {replyMarkup: backHome});
+    // Week view: Saturday first, like the printed timetable; one block per day.
+    const order = [6, 0, 1, 2, 3, 4, 5];
+    const days = data.endsWith(":week") ? order.filter(d => visible.some(r => Number(r.day) === d)) : [...new Set(visible.map(r => Number(r.day)))];
+    const label = data.endsWith(":week") ? "الأسبوع كاملًا" : data.endsWith(":tomorrow") ? "باچر" : "اليوم";
+    const blocks = days.map(d => `<b>${DAYS[String(d)]}</b>\n${visible.filter(r => Number(r.day) === d).map(r => escapeHtml(slotLine(r))).join("\n")}`);
+    const text = blocks.length ? blocks.join("\n\n") : (data.endsWith(":week") ? "لم يُنشر الجدول بعد." : "ماكو محاضرات 🎉");
+    await sendMessage(chatId, `🗓 جدول شعبة ${escapeHtml(sec)} — ${label}\n\n${text}`, {parseMode: "HTML", replyMarkup: {inline_keyboard: [
+      [{text: "اليوم", callback_data: "stu:sched:today"}, {text: "باچر", callback_data: "stu:sched:tomorrow"}, {text: "الأسبوع", callback_data: "stu:sched:week"}],
+      portalButton("/schedule", "🌐 الجدول في البوابة"), ...backHome.inline_keyboard]}});
     return;
   }
   if (data === "stu:exams") {
     // Exam dates are YYYY-MM-DD TEXT, not PostgreSQL DATE. Compare with a
     // Baghdad calendar-day TEXT parameter to avoid text >= date SQL errors.
-    const exams = await q<Record<string, unknown>>(`SELECT title, date, type, room FROM portal_exams
-      WHERE archived_at IS NULL AND status <> 'cancelled'
-      AND sections @> $1::jsonb AND date >= $2::text
-      ORDER BY date, start_time LIMIT 8`, [JSON.stringify([sec]),baghdadToday()]);
+    const exams = await q<Record<string, unknown>>(`SELECT e.title, e.date, e.type, e.room, e.start_time, p.name AS subject_name FROM portal_exams e LEFT JOIN portal_subjects p ON p.id=e.subject_id
+      WHERE e.archived_at IS NULL AND e.status <> 'cancelled'
+      AND e.sections @> $1::jsonb AND e.date >= $2::text
+      ORDER BY e.date, e.start_time LIMIT 8`, [JSON.stringify([sec]),baghdadToday()]);
     const asg = await q<Record<string, unknown>>(`SELECT title, due_at FROM portal_assignments
       WHERE archived_at IS NULL AND status = 'active'
       AND sections @> $1::jsonb AND LEFT(due_at,10) >= $2::text
       ORDER BY due_at LIMIT 8`, [JSON.stringify([sec]),baghdadToday()]);
     const text = [
-      exams.length ? "📝 الامتحانات:\n" + exams.map(e => `• ${e.title} — ${e.date} ${e.room ? "· " + e.room : ""}`).join("\n") : "",
-      asg.length ? "📄 الواجبات:\n" + asg.map(a => `• ${a.title} — حتى ${assignmentDisplayDay(a.due_at)}`).join("\n") : "",
+      exams.length ? "📝 <b>الامتحانات</b>\n" + exams.map(e => {
+        const countdown = midtermCountdown({date: String(e.date), startTime: String(e.start_time || "")}, new Date());
+        const kind = e.type === "Midterm" ? "امتحان المد" : String(e.type || "امتحان");
+        return `• <b>${escapeHtml(String(e.subject_name || e.title))}</b> — ${escapeHtml(kind)}\n   ${escapeHtml(formatMidtermDate(String(e.date)))}${e.start_time ? " · " + e.start_time : ""}${e.room ? " · " + escapeHtml(String(e.room)) : ""}${countdown ? ` · <i>${escapeHtml(countdown)}</i>` : ""}`;
+      }).join("\n") : "",
+      asg.length ? "📄 <b>الواجبات</b>\n" + asg.map(a => `• ${escapeHtml(String(a.title))} — حتى ${assignmentDisplayDay(a.due_at)}`).join("\n") : "",
     ].filter(Boolean).join("\n\n") || "لا توجد امتحانات أو واجبات معلنة لشعبتك حاليًا.";
-    await sendMessage(chatId, text + `\n\n🔗 ${PORTAL_BASE_URL}/exams`, {replyMarkup: backHome});
+    await sendMessage(chatId, text, {parseMode: "HTML", replyMarkup: {inline_keyboard: [
+      ...(exams.length ? [[{text: "📅 أضف الامتحانات للتقويم", url: `${PORTAL_BASE_URL}/api/public/calendar?section=${encodeURIComponent(sec)}`}]] : []),
+      portalButton("/exams"), ...backHome.inline_keyboard]}});
     return;
   }
   if (data === "stu:prefs") { await sendMessage(chatId, "⚙️ إعدادات الإشعارات — استخدم /settings أو الأزرار أدناه:", {replyMarkup: {inline_keyboard: [[{text: "🔔 تفعيل/تعطيل التبليغات", callback_data: "pref:announcements"}], [{text: "📚 تفعيل/تعطيل المحاضرات", callback_data: "pref:lectures"}], [{text: "📝 تفعيل/تعطيل الامتحانات", callback_data: "pref:exams"}], [{text: "📄 تفعيل/تعطيل الواجبات", callback_data: "pref:assignments"}], [{text: "🗓 تفعيل/تعطيل تغييرات الجدول", callback_data: "pref:schedule"}], [{text: "☀️ تفعيل/تعطيل جدول اليوم كل صباح", callback_data: "pref:digest"}], [{text: "🔄 تغيير الشعبة", callback_data: "stu:sec"}], [{text: "🚫 إلغاء الاشتراك", callback_data: "stu:stop"}], [{text: "🏠 القائمة الرئيسية", callback_data: "nav:home"}]]}}); return; }
   if (data === "stu:sec") { await sendMessage(chatId, "اختر شعبتك الدراسية:", {replyMarkup: {inline_keyboard: SECTIONS.map(s => [{text: "شعبة " + s, callback_data: "sec:" + s}])}}); return; }
   if (data === "stu:stop") { await q(`UPDATE tg_subscribers SET status='stopped', updated_at=now() WHERE chat_id=$1`, [chatId]); await sendMessage(chatId, "🚫 تم إيقاف الإشعارات. يمكنك العودة في أي وقت عبر /start.", {replyMarkup: homeMenuFor(await getLinkedAdmin(userId), false, userId)}); return; }
   if (data === "stu:help") {
-    await sendMessage(chatId, "❓ كيف تستخدم البوت؟\n\n• تصفح المحتوى من القائمة الرئيسية.\n• تغيير الشعبة أو تفضيلات الإشعارات من «إعدادات الإشعارات».\n• لإيقاف الإشعارات: /stop أو من الإعدادات.\n\nللمسؤولين: استخدم «نشر جديد» من قائمة الناشر.", {replyMarkup: backHome});
+    await sendMessage(chatId, "❓ كيف تستخدم البوت؟\n\n• تصفح المحتوى من القائمة الرئيسية.\n• اكتب أي كلمة (اسم مادة، «محاضرة 3»…) وراح أدورلك عليها.\n• /exams امتحاناتك الجاية، و«📱 فتح البوابة» يفتح الموقع داخل تليجرام.\n• تغيير الشعبة أو تفضيلات الإشعارات من «إعدادات الإشعارات».\n• لإيقاف الإشعارات: /stop أو من الإعدادات.\n\nللمسؤولين: استخدم «نشر جديد» من قائمة الناشر.", {replyMarkup: backHome});
     return;
   }
 }
@@ -322,7 +374,8 @@ export async function handleNavCallback(chatId: number, userId: number, data: st
       ]}});
       return;
     }
-    await sendMessage(chatId, `🏠 القائمة الرئيسية${subscriber ? " — شعبة " + subscriber.section : ""}:`, {replyMarkup: homeMenuFor(admin, true, userId)});
+    const greeting = subscriber?.section && !admin ? await studentGreeting(subscriber.section) : `🏠 القائمة الرئيسية${subscriber ? " — شعبة " + subscriber.section : ""}:`;
+    await sendMessage(chatId, greeting, {parseMode: "HTML", replyMarkup: homeMenuFor(admin, true, userId)});
     return;
   }
   if (data === "flow:discard") {
