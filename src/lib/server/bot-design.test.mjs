@@ -49,7 +49,7 @@ globalThis.fetch = async (url, opts) => {
   if (method === "sendDocument") return {ok: true, json: async () => ({ok: true, result: {message_id: 2, document: {file_id: "FILE-" + calls.length}}})};
   return {ok: true, json: async () => ({ok: true, result: {message_id: 1}})};
 };
-const {homeMenuFor, handleNavCallback, handleStudentCallback, sendWelcome} = await import("./botx.ts");
+const {homeMenuFor, handleNavCallback, handleStudentCallback, sendWelcome, sendStartCard} = await import("./botx.ts");
 const last = () => calls.at(-1).body;
 const buttons = body => body.reply_markup.inline_keyboard.flat();
 
@@ -77,7 +77,7 @@ test("design: schedule is grouped by day with names, kinds and rooms, and links 
   await handleStudentCallback(90, 90, "stu:sched:week");
   const body = last();
   assert.match(body.text, /^🗓 جدول شعبة A — الأسبوع كاملًا/);
-  assert.match(body.text, /<b>السبت<\/b>\n🕘 09:00–10:35 · الأنظمة الرقمية \(نظري\) · B606/);
+  assert.match(body.text, /<b>السبت<\/b>\n🕘 \u206609:00–10:35\u2069 · الأنظمة الرقمية \(نظري\) · B606/);
   assert.ok(body.text.indexOf("السبت") < body.text.indexOf("الأحد"), "Saturday first");
   assert.doesNotMatch(body.text, /https?:\/\//);
   assert.ok(buttons(body).some(b => b.url === "https://dj3.top/schedule"));
@@ -173,4 +173,36 @@ test("inline mode: the webhook validator accepts inline queries and rejects malf
   assert.equal(privateTelegramUpdate({update_id: 1, inline_query: {id: "q1", from, query: "x".repeat(300)}}), null);
   assert.equal(privateTelegramUpdate({update_id: 1, inline_query: {id: "", from, query: "a"}}), null);
   assert.equal(privateTelegramUpdate({update_id: 1, inline_query: {id: "q1", from, query: "a"}, message: {}}), null);
+});
+
+test("start card: everyone gets the photo; the menu depends on who they are", async () => {
+  const pool = await makeDb(); calls.length = 0;
+  await sendStartCard(90, 90);                       // student with a section
+  assert.equal(calls.at(-1).method, "sendPhoto");
+  assert.match(calls.at(-1).body.caption, /الشعبة A/);
+  assert.ok(calls.at(-1).body.reply_markup.inline_keyboard.flat().some(b => b.callback_data === "stu:sched"));
+  calls.length = 0;
+  await sendStartCard(91, 91);                       // brand-new student
+  assert.equal(calls.at(-1).method, "sendPhoto");
+  assert.deepEqual(calls.at(-1).body.reply_markup.inline_keyboard.flat().map(b => b.callback_data), ["sec:A", "sec:B", "sec:C", "sec:F"]);
+  calls.length = 0;
+  await pool.query(`INSERT INTO tg_subscribers (chat_id, section, status) VALUES (92,'B','stopped')`);
+  await sendStartCard(92, 92);                       // stopped: reactivation screen first
+  assert.equal(calls.at(-1).method, "sendMessage");
+  assert.equal(calls.at(-1).body.reply_markup.inline_keyboard[0][0].callback_data, "sec:B");
+  await pool.end();
+});
+
+test("layout: settings show each notification's state with account actions, and tabs mark the active one", async () => {
+  const pool = await makeDb(); calls.length = 0;
+  await pool.query(`UPDATE tg_subscribers SET prefs='{"lectures":false,"digest":true}' WHERE chat_id=90`);
+  await handleStudentCallback(90, 90, "stu:prefs");
+  const flat = buttons(last());
+  assert.equal(flat.find(b => b.callback_data === "pref:lectures").text, "⬜ المحاضرات");
+  assert.equal(flat.find(b => b.callback_data === "pref:exams").text, "✅ الامتحانات والكوزات");
+  assert.match(flat.find(b => b.callback_data === "pref:digest").text, /^✅/);
+  assert.ok(flat.some(b => b.callback_data === "stu:stop") && flat.some(b => b.callback_data === "stu:sec"));
+  await handleStudentCallback(90, 90, "stu:sched:tomorrow");
+  assert.deepEqual(last().reply_markup.inline_keyboard[0].map(b => b.text), ["اليوم", "● باچر", "الأسبوع"]);
+  await pool.end();
 });

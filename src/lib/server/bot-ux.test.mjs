@@ -62,7 +62,7 @@ test("new student must choose a section; stopped student gets resume action", as
  const pool=await makeDb(); sent.length=0;
  await handleNavCallback(55,55,"nav:home");
  assert.match(sent.at(-1).text,/اختر شعبتك/);
- assert.equal(sent.at(-1).reply_markup.inline_keyboard.length,4);
+ assert.deepEqual(sent.at(-1).reply_markup.inline_keyboard.map(r=>r.map(b=>b.callback_data)),[["sec:A","sec:B"],["sec:C","sec:F"]]);
  await pool.query(`INSERT INTO tg_subscribers(chat_id, section, status) VALUES (55,'B','stopped')`);
  await handleNavCallback(55,55,"nav:home");
  assert.equal(sent.at(-1).reply_markup.inline_keyboard[0][0].callback_data,"sec:B");

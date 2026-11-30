@@ -15,9 +15,12 @@ import {
 import type {LinkedAdmin} from "./bot.ts";
 import {isBotOwner} from "./registry.ts";
 import {getLinkedAdmin, hasActiveFlow, adminMenu, resumeDraft, escapeHtml} from "./bot.ts";
+import {prefsKeyboard, sectionKeyboard} from "./bot-keyboards.ts";
 import {EXAM_KINDS, listPastQuestions, listOwnQuestions, getOwnPastQuestion, modifyPastQuestion, questionBankReady, validExamKind} from "./bot-question-bank.ts";
 
-const backHome = {inline_keyboard: [[{text: "🏠 القائمة الرئيسية", callback_data: "nav:home"}]]};
+const backHome = {inline_keyboard: [[{text: "🏠 الرئيسية", callback_data: "nav:home"}]]};
+// One navigation row for every screen: back (when there is a parent) and home.
+const navRow = (back?: {label: string; data: string}) => back ? [{text: "🔙 " + back.label, callback_data: back.data}, {text: "🏠 الرئيسية", callback_data: "nav:home"}] : [{text: "🏠 الرئيسية", callback_data: "nav:home"}];
 const portalButton = (path: string, label = "🌐 فتح في البوابة") => [{text: label, url: PORTAL_BASE_URL + path}];
 const WEEKDAYS = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
 const baghdadWeekday = (offsetDays = 0) => new Date(Date.now() + 3 * 3_600_000 + offsetDays * 86_400_000).getUTCDay();
@@ -43,10 +46,14 @@ async function sendStoredFile(chatId: number, file: {title: string; url: string;
   await sendMessage(chatId, `${caption}\n\nالملف كبير على الإرسال المباشر، تگدر تفتحه من الرابط:`, {parseMode: "HTML", replyMarkup: {inline_keyboard: [[{text: "📎 فتح الملف", url: absolute}], ...markup.inline_keyboard]}});
 }
 
+// Times inside Arabic text are isolated left-to-right, so "09:00–10:35" is
+// never shown reversed as "10:35–09:00".
+const ltr = (value: string) => "\u2066" + value + "\u2069";
+
 // One line per lecture slot: time, subject, kind, room and any change.
 function slotLine(r: Record<string, unknown>): string {
   const status = r.status === "cancelled" ? " — ❌ ملغاة" : r.status === "moved" ? " — ⚠️ موعد منقول" : r.status === "extra" ? " — ➕ إضافية" : "";
-  return `🕘 ${r.start}–${r.end} · ${r.subject_id} (${r.kind === "practical" ? "عملي" : "نظري"})${r.room ? " · " + r.room : ""}${status}`;
+  return `🕘 ${ltr(`${r.start}–${r.end}`)} · ${r.subject_id} (${r.kind === "practical" ? "عملي" : "نظري"})${r.room ? " · " + r.room : ""}${status}`;
 }
 
 // Welcome shown on the home menu: section, today's lectures and the next exam.
@@ -70,12 +77,28 @@ export async function studentGreeting(sec: string): Promise<string> {
   return lines.join("\n");
 }
 
+// /start for everyone: the portal card with the right menu underneath.
+// New students pick a section; stopped subscribers and publishers with an
+// unfinished draft get the usual text screens (their choices come first).
+export async function sendStartCard(chatId: number, userId: number): Promise<void> {
+  const admin = await getLinkedAdmin(userId);
+  const subscriber = await qOne<{section: string; status: string}>(`SELECT section, status FROM tg_subscribers WHERE chat_id=$1`, [chatId]);
+  if (!admin && !isBotOwner(userId) && !subscriber?.section) { await sendWelcome(chatId); return; }
+  if ((!admin && subscriber?.status !== "active") || (admin && await hasActiveFlow(chatId))) { await handleNavCallback(chatId, userId, "nav:home"); return; }
+  const caption = subscriber?.section && !admin
+    ? await studentGreeting(subscriber.section)
+    : `🎓 <b>بوابة المرحلة الثالثة</b>${admin ? " · لوحة النشر" : ""}${subscriber?.section ? " · الشعبة " + escapeHtml(subscriber.section) : ""}\n\nاختر من القائمة:`;
+  const menu = homeMenuFor(admin, true, userId);
+  const photo = await sendPhoto(chatId, PORTAL_BASE_URL + "/images/og-image.jpg", caption, {parseMode: "HTML", replyMarkup: menu});
+  if (!photo.ok) await sendMessage(chatId, caption, {parseMode: "HTML", replyMarkup: menu});
+}
+
 // First /start for a student without a section: the portal card plus the
 // section buttons. Falls back to plain text if the photo cannot be sent.
 export async function sendWelcome(chatId: number): Promise<void> {
   const caption = "👋 أهلًا بك في بوت <b>بوابة طلبة المرحلة الثالثة</b>\nهندسة الليزر والإلكترونيات البصرية · جامعة دجلة\n\n" +
     "📚 المحاضرات والملازم · 🗓 جدول شعبتك · 📝 الامتحانات\n🔔 تذكير قبل كل امتحان وإشعار بكل جديد\n\nاختر شعبتك حتى نبدي:";
-  const keyboard = {inline_keyboard: [SECTIONS.slice(0, 2).map(x => ({text: "شعبة " + x, callback_data: "sec:" + x})), SECTIONS.slice(2).map(x => ({text: "شعبة " + x, callback_data: "sec:" + x}))]};
+  const keyboard = sectionKeyboard();
   const photo = await sendPhoto(chatId, PORTAL_BASE_URL + "/images/og-image.jpg", caption, {parseMode: "HTML", replyMarkup: keyboard});
   if (!photo.ok) await sendMessage(chatId, caption, {parseMode: "HTML", replyMarkup: keyboard});
 }
@@ -86,21 +109,21 @@ export function homeMenuFor(admin: AdminInfo | null, isSubscriber: boolean, tele
   const ownerBtn = telegramUserId && isBotOwner(telegramUserId) ? [[{text: "👑 لوحة المالك", callback_data: "own:home"}]] : [];
   if (admin && canUseTelegramPublishing(admin)) {
     return {inline_keyboard: [
-      [{text: "📢 نشر تبليغ", callback_data: "adm:quick"}],
-      [{text: "➕ إضافة محتوى", callback_data: "adm:new"}],
-      [{text: admin.role === "super_admin" ? "🗂 إدارة المحتوى" : "🗂 إدارة منشوراتي", callback_data: "adm:my"}],
-      [{text: "👀 تصفح المحتوى (كطالب)", callback_data: "stu:home"}],
-      [{text: "👤 حسابي", callback_data: "adm:me"}],
-      ...(admin.role === "super_admin" ? [[{text: "⚙️ لوحة المالك والحسابات", url: PORTAL_BASE_URL + "/admin"}], [{text: "📊 ملخص الإدارة", callback_data: "nav:owner"}]] : []),
-        ...ownerBtn,
+      [{text: "📢 نشر تبليغ", callback_data: "adm:quick"}, {text: "➕ إضافة محتوى", callback_data: "adm:new"}],
+      [{text: admin.role === "super_admin" ? "🗂 إدارة المحتوى" : "🗂 منشوراتي", callback_data: "adm:my"}, {text: "👀 عرض الطالب", callback_data: "stu:home"}],
+      admin.role === "super_admin"
+        ? [{text: "📊 ملخص الإدارة", callback_data: "nav:owner"}, {text: "👤 حسابي", callback_data: "adm:me"}]
+        : [{text: "👤 حسابي", callback_data: "adm:me"}],
+      ...(admin.role === "super_admin" ? [[{text: "⚙️ لوحة الإدارة على الموقع", url: PORTAL_BASE_URL + "/admin"}]] : []),
+      ...ownerBtn,
     ]};
   }
   return {inline_keyboard: [
-    [{text: "🗓 جدول شعبتي", callback_data: "stu:sched"}, {text: "📝 الامتحانات والواجبات", callback_data: "stu:exams"}],
-    [{text: "📚 المحاضرات والملازم", callback_data: "stu:lec"}, {text: "📂 الملخصات وبنك الأسئلة", callback_data: "stu:resources"}],
+    [{text: "🗓 جدولي", callback_data: "stu:sched"}, {text: "📝 امتحاناتي", callback_data: "stu:exams"}],
+    [{text: "📚 المحاضرات", callback_data: "stu:lec"}, {text: "📂 ملخصات وأسئلة", callback_data: "stu:resources"}],
     [{text: "📢 التبليغات", callback_data: "stu:ann"}, {text: "🔍 بحث", callback_data: "stu:search"}],
     [{text: "⚙️ الإعدادات", callback_data: "stu:prefs"}, {text: "❓ مساعدة", callback_data: "stu:help"}],
-    [{text: "📱 فتح البوابة", web_app: {url: PORTAL_BASE_URL}}],
+    [{text: "📱 فتح البوابة كاملة", web_app: {url: PORTAL_BASE_URL}}],
     ...ownerBtn,
   ]};
 }
@@ -113,7 +136,7 @@ async function subscriberSection(chatId: number): Promise<string> {
 // ---------- student browsing ----------
 export async function handleStudentCallback(chatId: number, userId: number, data: string): Promise<void> {
   const sec = await subscriberSection(chatId);
-  if (!sec && !["stu:home", "stu:help", "stu:sec"].includes(data)) { await sendMessage(chatId, "اختر شعبتك أولًا:", {replyMarkup: {inline_keyboard: SECTIONS.map(x => [{text: "شعبة " + x, callback_data: "sec:" + x}])}}); return; }
+  if (!sec && !["stu:home", "stu:help", "stu:sec"].includes(data)) { await sendMessage(chatId, "اختر شعبتك أولًا:", {replyMarkup: sectionKeyboard()}); return; }
   if (data === "stu:home") {
     const admin = await getLinkedAdmin(userId);
     await sendMessage(chatId, sec ? await studentGreeting(sec) : "مرحبًا بك في بوابة المرحلة الثالثة 🌟\nاختر من القائمة:", {parseMode: "HTML", replyMarkup: homeMenuFor(null, true, userId)});
@@ -143,7 +166,7 @@ export async function handleStudentCallback(chatId: number, userId: number, data
     await sendMessage(chatId, `📚 <b>${escapeHtml(subject?.name || "المادة")}</b> — ${vis.length} محاضرة\n\n${text}`, {parseMode: "HTML", replyMarkup: {inline_keyboard: [
       ...vis.slice(0, 20).map(r => [{text: `📄 ${r.number}. ${String(r.title).slice(0, 40)}`, callback_data: "stu:file:" + r.id}]),
       portalButton("/subjects/" + encodeURIComponent(subj)),
-      [{text: "🔙 المواد", callback_data: "stu:lec"}, ...backHome.inline_keyboard[0]]]}});
+      navRow({label: "المواد", data: "stu:lec"})]}});
     return;
   }
   if (data === "stu:search") {
@@ -210,8 +233,7 @@ export async function handleStudentCallback(chatId: number, userId: number, data
       ? "لا توجد أسئلة منشورة من هذا النوع لشعبتك حالياً."
       : "⏳ بنك الأسئلة قيد الإعداد.", {replyMarkup: {inline_keyboard: [
       ...rows.map(item=>[{text: "📄 " + item.title.slice(0, 40), callback_data: "stu:qf:" + item.id}]),
-      [{text: "🔙 أنواع الامتحانات", callback_data: "stu:bank:" + subjectId}],
-      ...backHome.inline_keyboard,
+      navRow({label: "أنواع الامتحانات", data: "stu:bank:" + subjectId}),
     ]}});
     return;
   }
@@ -231,7 +253,7 @@ export async function handleStudentCallback(chatId: number, userId: number, data
     const blocks = days.map(d => `<b>${DAYS[String(d)]}</b>\n${visible.filter(r => Number(r.day) === d).map(r => escapeHtml(slotLine(r))).join("\n")}`);
     const text = blocks.length ? blocks.join("\n\n") : (data.endsWith(":week") ? "لم يُنشر الجدول بعد." : "ماكو محاضرات 🎉");
     await sendMessage(chatId, `🗓 جدول شعبة ${escapeHtml(sec)} — ${label}\n\n${text}`, {parseMode: "HTML", replyMarkup: {inline_keyboard: [
-      [{text: "اليوم", callback_data: "stu:sched:today"}, {text: "باچر", callback_data: "stu:sched:tomorrow"}, {text: "الأسبوع", callback_data: "stu:sched:week"}],
+      (["today", "tomorrow", "week"] as const).map(tab => ({text: (data.endsWith(":" + tab) ? "● " : "") + {today: "اليوم", tomorrow: "باچر", week: "الأسبوع"}[tab], callback_data: "stu:sched:" + tab})),
       portalButton("/schedule", "🌐 الجدول في البوابة"), ...backHome.inline_keyboard]}});
     return;
   }
@@ -259,8 +281,13 @@ export async function handleStudentCallback(chatId: number, userId: number, data
       portalButton("/exams"), ...backHome.inline_keyboard]}});
     return;
   }
-  if (data === "stu:prefs") { await sendMessage(chatId, "⚙️ إعدادات الإشعارات — استخدم /settings أو الأزرار أدناه:", {replyMarkup: {inline_keyboard: [[{text: "🔔 تفعيل/تعطيل التبليغات", callback_data: "pref:announcements"}], [{text: "📚 تفعيل/تعطيل المحاضرات", callback_data: "pref:lectures"}], [{text: "📝 تفعيل/تعطيل الامتحانات", callback_data: "pref:exams"}], [{text: "📄 تفعيل/تعطيل الواجبات", callback_data: "pref:assignments"}], [{text: "🗓 تفعيل/تعطيل تغييرات الجدول", callback_data: "pref:schedule"}], [{text: "☀️ تفعيل/تعطيل جدول اليوم كل صباح", callback_data: "pref:digest"}], [{text: "🗓 تفعيل/تعطيل ملخص الأسبوع الجاي", callback_data: "pref:weekly"}], [{text: "🔄 تغيير الشعبة", callback_data: "stu:sec"}], [{text: "🚫 إلغاء الاشتراك", callback_data: "stu:stop"}], [{text: "🏠 القائمة الرئيسية", callback_data: "nav:home"}]]}}); return; }
-  if (data === "stu:sec") { await sendMessage(chatId, "اختر شعبتك الدراسية:", {replyMarkup: {inline_keyboard: SECTIONS.map(s => [{text: "شعبة " + s, callback_data: "sec:" + s}])}}); return; }
+  if (data === "stu:prefs") {
+    const row = await qOne<{prefs: Record<string, boolean>}>(`SELECT prefs FROM tg_subscribers WHERE chat_id=$1`, [chatId]);
+    await sendMessage(chatId, `⚙️ <b>الإعدادات</b> · الشعبة ${escapeHtml(sec)}
+اضغط على أي إشعار حتى تفعّله أو توقفه:`, {parseMode: "HTML", replyMarkup: prefsKeyboard(row?.prefs || {}, true)});
+    return;
+  }
+  if (data === "stu:sec") { await sendMessage(chatId, "اختر شعبتك الدراسية:", {replyMarkup: sectionKeyboard([navRow()])}); return; }
   if (data === "stu:stop") { await q(`UPDATE tg_subscribers SET status='stopped', updated_at=now() WHERE chat_id=$1`, [chatId]); await sendMessage(chatId, "🚫 تم إيقاف الإشعارات. يمكنك العودة في أي وقت عبر /start.", {replyMarkup: homeMenuFor(await getLinkedAdmin(userId), false, userId)}); return; }
   if (data === "stu:help") {
     await sendMessage(chatId, "❓ كيف تستخدم البوت؟\n\n• تصفح المحتوى من القائمة الرئيسية.\n• اكتب أي كلمة (اسم مادة، «محاضرة 3»…) وراح أدورلك عليها.\n• /exams امتحاناتك الجاية، و«📱 فتح البوابة» يفتح الموقع داخل تليجرام.\n• تغيير الشعبة أو تفضيلات الإشعارات من «إعدادات الإشعارات».\n• لإيقاف الإشعارات: /stop أو من الإعدادات.\n\nللمسؤولين: استخدم «نشر جديد» من قائمة الناشر.", {replyMarkup: backHome});
@@ -408,7 +435,7 @@ export async function handleNavCallback(chatId: number, userId: number, data: st
   }
   if (data === "nav:home") {
     const subscriber = await qOne<{section: string; status: string}>(`SELECT section, status FROM tg_subscribers WHERE chat_id=$1`, [chatId]);
-    if (!admin && !isBotOwner(userId) && (!subscriber || !subscriber.section)) { await sendMessage(chatId, "أهلًا بك! اختر شعبتك لتفعيل الإشعارات وعرض محتواها:", {replyMarkup: {inline_keyboard: SECTIONS.map(x => [{text: "شعبة " + x, callback_data: "sec:" + x}])}}); return; }
+    if (!admin && !isBotOwner(userId) && (!subscriber || !subscriber.section)) { await sendMessage(chatId, "أهلًا بك! اختر شعبتك لتفعيل الإشعارات وعرض محتواها:", {replyMarkup: sectionKeyboard()}); return; }
     if (!admin && subscriber?.status !== "active") { await sendMessage(chatId, "إشعاراتك متوقفة. تقدر تتصفح أو تعيد تفعيلها:", {replyMarkup: {inline_keyboard: [[{text: "🔔 إعادة تفعيل الإشعارات", callback_data: "sec:" + subscriber?.section}], ...homeMenuFor(null, false).inline_keyboard]}}); return; }
 
     if (admin && (await hasActiveFlow(chatId))) {

@@ -8,6 +8,8 @@ import {alertOwner} from "./exam-reminders.ts";
 // Days without lectures or exams send nothing. One event per section per day.
 
 const SECTIONS = ["A", "B", "C", "F"] as const;
+// Keep times left-to-right inside Arabic lines ("09:00–10:35", not reversed).
+const ltr = (value: string) => "\u2066" + value + "\u2069";
 const DAY_NAMES = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
 
 export type DigestSlot = {section: string; day: number; start: string; end: string; subject_name: string | null; room: string; kind: string; status: string; note: string};
@@ -36,7 +38,7 @@ export function digestBody(section: string, weekday: number, slots: readonly Dig
     const subject = slot.subject_name || "مادة غير محددة";
     const kind = slot.kind === "practical" ? "عملي" : "نظري";
     const status = slot.status === "cancelled" ? " — ❌ ملغاة" : slot.status === "moved" ? " — ⚠️ موعد منقول" : slot.status === "extra" ? " — ➕ إضافية" : "";
-    lines.push(`🕘 ${slot.start}–${slot.end} · ${subject} (${kind})${slot.room ? ` · ${slot.room}` : ""}${status}${slot.note ? `\n   ${slot.note}` : ""}`);
+    lines.push(`🕘 ${ltr(`${slot.start}–${slot.end}`)} · ${subject} (${kind})${slot.room ? ` · ${slot.room}` : ""}${status}${slot.note ? `\n   ${slot.note}` : ""}`);
   }
   return `${DAY_NAMES[weekday]} · الشعبة ${section}\n\n${lines.join("\n")}`;
 }
