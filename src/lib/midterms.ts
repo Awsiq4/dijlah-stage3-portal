@@ -27,19 +27,19 @@ export type UniversitySchedule = {
   short: string;       // "امتحانات المد"
   single: string;      // "امتحان المد"
   originalPath: string;
-  notes: readonly string[];
+  holidays: readonly {date: string; label: string}[];
 };
 
 export const EXAM_SCHEDULES: readonly UniversitySchedule[] = [
   {
     id: MIDTERM_SCHEDULE_ID, type: "Midterm", tab: "midterms", path: MIDTERM_PATH,
     title: MIDTERM_TITLE, short: "امتحانات المد", single: "امتحان المد",
-    originalPath: "/exams/midterm/original", notes: [],
+    originalPath: "/exams/midterm/original", holidays: [],
   },
   {
     id: FINAL_SCHEDULE_ID, type: "Final", tab: "finals", path: FINAL_PATH,
     title: "جدول الامتحانات النهائية – الفصل الأول (الدور الأول)", short: "الامتحانات النهائية", single: "الامتحان النهائي",
-    originalPath: "/exams/final/original", notes: ["الأربعاء ٦ كانون الثاني عطلة عيد الجيش."],
+    originalPath: "/exams/final/original", holidays: [{date: "2027-01-06", label: "عطلة عيد الجيش"}],
   },
 ];
 
@@ -82,6 +82,24 @@ export function getClosestMidterm(schedule: readonly Exam[], today = baghdadToda
 export function formatMidtermDate(date: string): string {
   const localNoon = new Date(`${date}T12:00:00+03:00`);
   return `${examDay.format(localNoon)} ${examDate.format(localNoon)}`;
+}
+
+const dayNumber = new Intl.DateTimeFormat("ar-IQ", {timeZone: baghdad, day: "numeric"});
+const monthName = new Intl.DateTimeFormat("ar-IQ", {timeZone: baghdad, month: "long"});
+
+// Pieces of a date for the timetable's date tile: "الثلاثاء", "٥", "كانون الثاني".
+export function examDayParts(date: string): {weekday: string; day: string; month: string} {
+  const localNoon = new Date(`${date}T12:00:00+03:00`);
+  return {weekday: examDay.format(localNoon), day: dayNumber.format(localNoon), month: monthName.format(localNoon)};
+}
+
+// Whole calendar days strictly between two exam dates.
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86_400_000) - 1;
+}
+
+export function restLabel(days: number): string {
+  return days === 1 ? "استراحة يوم" : days === 2 ? "استراحة يومين" : days <= 10 ? `استراحة ${days} أيام` : `استراحة ${days} يوم`;
 }
 
 export function formatMidtermTime(time: string): string {

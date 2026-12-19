@@ -3,7 +3,8 @@
 import Link from "next/link";
 import {useSearchParams} from "next/navigation";
 import {Suspense} from "react";
-import {FileText} from "lucide-react";
+import {ChevronLeft, FileText} from "lucide-react";
+import MidtermCountdown from "@/components/MidtermCountdown";
 import CalendarSubscribe from "@/components/CalendarSubscribe";
 import {Empty, PageHeading, Status} from "@/components/UI";
 import {formatDate, getSubject, SECTIONS} from "@/lib/seed";
@@ -11,7 +12,9 @@ import {usePortal} from "@/lib/storage";
 import {useDetailAnchor} from "@/lib/use-detail-anchor";
 import {useBaghdadDay} from "@/lib/use-baghdad-day";
 import {
+  daysBetween,
   EXAM_SCHEDULES,
+  examDayParts,
   formatMidtermDate,
   formatMidtermTime,
   getClosestMidterm,
@@ -19,6 +22,7 @@ import {
   isScheduledExam,
   MIDTERM_ACADEMIC_YEAR,
   midtermSubjectLabel,
+  restLabel,
   type UniversitySchedule,
 } from "@/lib/midterms";
 import type {Exam, PortalData, Section} from "@/lib/types";
@@ -49,6 +53,42 @@ function ExamCards({exams, data}: {exams: Exam[]; data: PortalData}) {
   ))}</div>;
 }
 
+type TimelineEntry =
+  | {kind: "day"; date: string; exams: Exam[]}
+  | {kind: "holiday"; date: string; label: string}
+  | {kind: "rest"; date: string; days: number};
+
+// Exam days in order, with official holidays in place and the rest days
+// between two exam days, so students can see how the term is paced.
+function timeline(exams: Exam[], holidays: UniversitySchedule["holidays"]): TimelineEntry[] {
+  const days = new Map<string, Exam[]>();
+  for (const exam of exams) days.set(exam.date, [...(days.get(exam.date) || []), exam]);
+  const dated: TimelineEntry[] = [
+    ...[...days].map(([date, list]) => ({kind: "day" as const, date, exams: list})),
+    ...holidays.filter(holiday => exams.some(exam => exam.date < holiday.date) && exams.some(exam => exam.date > holiday.date))
+      .map(holiday => ({kind: "holiday" as const, ...holiday})),
+  ].sort((a, b) => a.date.localeCompare(b.date));
+  const entries: TimelineEntry[] = [];
+  let previous = "";
+  for (const entry of dated) {
+    // A holiday counts as a day off of its own, so the rest is counted after it.
+    const gap = previous ? daysBetween(previous, entry.date) : 0;
+    if (entry.kind === "day" && gap > 0) entries.push({kind: "rest", date: entry.date, days: gap});
+    previous = entry.date;
+    entries.push(entry);
+  }
+  return entries;
+}
+
+function DateTile({date, tone}: {date: string; tone?: "next" | "past" | "holiday"}) {
+  const parts = examDayParts(date);
+  return <time className={`${styles.tile} ${tone ? styles[tone] : ""}`} dateTime={date}>
+    <span className={styles.tileWeekday}>{parts.weekday}</span>
+    <strong className={styles.tileDay}>{parts.day}</strong>
+    <span className={styles.tileMonth}>{parts.month}</span>
+  </time>;
+}
+
 function ScheduleTable({schedule, exams, data, section}: {schedule: UniversitySchedule; exams: Exam[]; data: PortalData; section: Section}) {
   const today = useBaghdadDay();
   const closest = getClosestMidterm(exams, today);
@@ -56,63 +96,60 @@ function ScheduleTable({schedule, exams, data, section}: {schedule: UniversitySc
   const commonTime = firstTime && exams.every(exam => exam.startTime === firstTime) ? firstTime : "";
   const noTimes = exams.every(exam => !exam.startTime);
   const allSections = exams.length > 0 && exams.every(exam => SECTIONS.every(section => exam.sections.includes(section)));
-  const showRooms = exams.some(exam => exam.room);
-  const summary = [commonTime && formatMidtermTime(commonTime), allSections && "جميع الشعب"].filter(Boolean).join(" · ");
-
+  const first = exams[0]?.date, last = exams.at(-1)?.date;
+  const span = first && last ? (first === last ? formatMidtermDate(first) : `${examDayParts(first).day} ${examDayParts(first).month} – ${examDayParts(last).day} ${examDayParts(last).month}`) : "";
+  const remaining = exams.filter(exam => exam.date >= today && exam.status !== "cancelled").length;
   const titleId = `${schedule.tab}-schedule-title`;
 
   return <section className="panel" aria-labelledby={titleId} dir="rtl">
-    <div className="panel-heading">
-      <div>
-        <h2 id={titleId}>{schedule.title}</h2>
-        <p className="subtle small">{MIDTERM_ACADEMIC_YEAR}</p>
-        {summary && <p className={styles.summary}>{summary}</p>}
-      </div>
+    <div className={styles.header}>
+      <h2 id={titleId}>{schedule.title}</h2>
+      <p className="subtle small">{MIDTERM_ACADEMIC_YEAR}</p>
+      {exams.length > 0 && <ul className={styles.facts} aria-label="ملخص الجدول">
+        <li><strong>{exams.length.toLocaleString("ar-IQ")}</strong> امتحانات</li>
+        {span && <li>{span}</li>}
+        <li>{commonTime ? formatMidtermTime(commonTime) : noTimes ? "الوقت يُعلن لاحقاً" : "أوقات مختلفة"}</li>
+        {allSections && <li>جميع الشعب</li>}
+      </ul>}
+      {exams.length > 0 && <p className={styles.progress}>{remaining ? `باقي ${remaining.toLocaleString("ar-IQ")} من ${exams.length.toLocaleString("ar-IQ")} امتحانات` : "خلصت امتحانات هذا الجدول 🎉"}</p>}
     </div>
-    {exams.length ? <table className={styles.schedule} role="table" aria-labelledby={titleId}>
-      <thead role="rowgroup">
-        <tr role="row">
-          <th role="columnheader" scope="col">اليوم والتاريخ{commonTime || noTimes ? "" : " والوقت"}</th>
-          <th role="columnheader" scope="col">المادة</th>
-          {showRooms && <th role="columnheader" scope="col">القاعة</th>}
-        </tr>
-      </thead>
-      <tbody role="rowgroup">
-        {exams.map(exam => {
-          // Two exams can share the nearest day; both are highlighted.
-          const nearest = Boolean(closest) && exam.date === closest?.date && exam.status !== "cancelled";
-          const subject = getSubject(data, exam.subjectId);
-          const subjectLabel = midtermSubjectLabel(exam, subject?.name);
-
-          return <tr
-            className={nearest ? styles.nearest : undefined}
-            id={"exam-" + exam.id}
-            key={exam.id}
-            role="row"
-          >
-            <td className={styles.date} role="cell">
-              <time dateTime={exam.date}>{formatMidtermDate(exam.date)}</time>
-              {!commonTime && !noTimes && <span>{formatMidtermTime(exam.startTime)}</span>}
-              {exam.scheduleUpdatedAt && <Status>تم تحديث الموعد</Status>}
-            </td>
-            <td className={styles.subject} role="cell">
-              <Link href={`/subjects/${encodeURIComponent(exam.subjectId)}?tab=exams`}>
-                {subjectLabel}
-              </Link>
-              {!allSections && <span className="small subtle">الشعب <bdi>{exam.sections.join(" · ")}</bdi></span>}
-              {nearest && <Status tone="info">أقرب امتحان</Status>}
-              {exam.status === "cancelled" && <Status tone="danger">ملغى</Status>}
-              {exam.status === "provisional" && <Status tone="warning">غير نهائي</Status>}
-            </td>
-            {showRooms && <td className={styles.room} role="cell">
-              {exam.room && <><span className={styles.mobileRoomLabel}>القاعة </span>{exam.room}</>}
-            </td>}
-          </tr>;
-        })}
-      </tbody>
-    </table> : <Empty title={`ماكو ${schedule.short} منشورة حالياً`} description={`راح تظهر مواعيد ${schedule.short} عند نشرها لشعبتك.`}/>}
-    {exams.length > 0 && schedule.notes.map(note => <p className={styles.note} key={note}>{note}</p>)}
-    {exams.length > 0 && noTimes && <p className={styles.note}>وقت بدء الامتحانات يُعلن لاحقاً.</p>}
+    {exams.length ? <ol className={styles.timeline} aria-labelledby={titleId}>
+      {timeline(exams, schedule.holidays).map(entry => {
+        if (entry.kind === "rest") return <li className={styles.rest} key={"rest-" + entry.date} aria-hidden="true"><span>{restLabel(entry.days)}</span></li>;
+        if (entry.kind === "holiday") return <li className={`${styles.day} ${styles.holidayDay}`} key={"holiday-" + entry.date}>
+          <DateTile date={entry.date} tone="holiday"/>
+          <div className={styles.holidayText}><strong>{entry.label}</strong><span className="small subtle">لا توجد امتحانات</span></div>
+        </li>;
+        const nearest = closest?.date === entry.date;
+        const past = entry.date < today;
+        return <li className={`${styles.day} ${nearest ? styles.nearest : ""} ${past ? styles.pastDay : ""}`} key={entry.date}>
+          <DateTile date={entry.date} tone={nearest ? "next" : past ? "past" : undefined}/>
+          <div className={styles.exams}>
+            {nearest && <p className={styles.nextLabel}>أقرب امتحان <MidtermCountdown exam={entry.exams[0]}/></p>}
+            {entry.exams.map(exam => {
+              const subjectLabel = midtermSubjectLabel(exam, getSubject(data, exam.subjectId)?.name);
+              return <Link className={styles.exam} href={`/subjects/${encodeURIComponent(exam.subjectId)}?tab=exams`} id={"exam-" + exam.id} key={exam.id}>
+                <span className={styles.examMain}>
+                  <strong>{subjectLabel}</strong>
+                  <span className={styles.examMeta}>
+                    {!commonTime && exam.startTime && <span>{formatMidtermTime(exam.startTime)}</span>}
+                    {exam.room && <span>القاعة {exam.room}</span>}
+                    {!allSections && <span>الشعب <bdi>{exam.sections.join(" · ")}</bdi></span>}
+                  </span>
+                </span>
+                <span className={styles.examStatus}>
+                  {past && exam.status !== "cancelled" && <Status tone="muted">منتهٍ</Status>}
+                  {exam.status === "cancelled" && <Status tone="danger">ملغى</Status>}
+                  {exam.status === "provisional" && <Status tone="warning">غير نهائي</Status>}
+                  {exam.scheduleUpdatedAt && <Status>تم تحديث الموعد</Status>}
+                  <ChevronLeft size={18} aria-hidden="true"/>
+                </span>
+              </Link>;
+            })}
+          </div>
+        </li>;
+      })}
+    </ol> : <Empty title={`ماكو ${schedule.short} منشورة حالياً`} description={`راح تظهر مواعيد ${schedule.short} عند نشرها لشعبتك.`}/>}
     <div className={styles.footer}>
       <Link className="action-button secondary" href={schedule.originalPath}>
         <FileText size={16} aria-hidden="true"/> عرض الجدول الأصلي

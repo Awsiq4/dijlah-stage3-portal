@@ -92,7 +92,7 @@ test("this week: all of the week's midterms, past ones marked finished", async (
 test("exams: midterm tab lists the schedule and offers the calendar file", async () => {
   const {page, context, errors} = await openPage();
   await visit(page, "/exams?tab=midterms");
-  assert.equal(await page.locator("table tbody tr").count(), 7);
+  assert.equal(await page.locator("ol a[id^=exam-]").count(), 7);
   await page.getByRole("button", {name: /أضف للتقويم/}).click();
   assert.match(await page.getByRole("link", {name: /اشتراك \(آيفون وماك\)/}).getAttribute("href"), /^webcal:\/\/.+\/api\/public\/calendar\?section=A$/);
   assert.equal(await page.getByRole("link", {name: /تنزيل الملف/}).getAttribute("href"), "/api/public/calendar?section=A");
@@ -104,13 +104,15 @@ test("exams: midterm tab lists the schedule and offers the calendar file", async
 test("exams: finals tab lists the final timetable, the holiday and the original PDF", async () => {
   const {page, context, errors} = await openPage({now: new Date("2026-12-19T09:00:00Z")});
   await visit(page, "/exams?tab=finals");
-  assert.equal(await page.locator("table tbody tr").count(), 7);
+  assert.equal(await page.locator("ol a[id^=exam-]").count(), 7);
   const text = await mainText(page);
   assert.match(text, /جدول الامتحانات النهائية/);
   assert.match(text, /التحليلات الهندسية والعددية/);
   assert.match(text, /عطلة عيد الجيش/);
   assert.match(text, /يُعلن لاحقاً/);
-  assert.equal(await page.locator("table [class*=nearest]").count(), 2, "both exams on 5 January are the nearest");
+  assert.match(text, /باقي ٧ من ٧ امتحانات/);
+  assert.equal(await page.locator("ol [class*=nearest] a[id^=exam-]").count(), 2, "both exams on 5 January are the nearest");
+  assert.match(text, /استراحة 3 أيام/);
   assert.equal(await page.getByRole("link", {name: /عرض الجدول الأصلي/}).getAttribute("href"), "/exams/final/original");
   await visit(page, "/");
   const card = (await page.locator(".midterm-home").innerText()).replace(/\s+/g, " ");
