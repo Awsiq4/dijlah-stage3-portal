@@ -1,7 +1,7 @@
-import {getFirstSemesterMidterms, midtermSubjectLabel} from "./midterms.ts";
+import {EXAM_SCHEDULES, getScheduleExams, midtermSubjectLabel} from "./midterms.ts";
 import type {PortalData, ScheduleSlot, Section} from "./types";
 
-// iCalendar (RFC 5545) export of a section's first-semester midterms, so students
+// iCalendar (RFC 5545) export of a section's first-semester midterms and finals, so students
 // can add them to the calendar on their phone and get its reminders.
 
 const escapeText = (value: string) => value.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
@@ -81,7 +81,7 @@ export function sectionCalendar(data: Pick<PortalData, "exams" | "subjects" | "s
     ...(include.lectures ? lectureEvents(data.schedule, name, section, now, stamp, baseUrl) : []),
   ].map(fold).join("\r\n");
   return ics
-    .replace(`X-WR-CALNAME:${escapeText(`امتحانات المد · الشعبة ${section}`)}`, fold(`X-WR-CALNAME:${escapeText(include.lectures ? `بوابة المرحلة الثالثة · الشعبة ${section}` : `امتحانات المد · الشعبة ${section}`)}`))
+    .replace(`X-WR-CALNAME:${escapeText(`امتحانات · الشعبة ${section}`)}`, fold(`X-WR-CALNAME:${escapeText(include.lectures ? `بوابة المرحلة الثالثة · الشعبة ${section}` : `امتحانات · الشعبة ${section}`)}`))
     .replace("END:VCALENDAR\r\n", extra + "\r\nEND:VCALENDAR\r\n");
 }
 
@@ -93,34 +93,37 @@ export function midtermCalendar(data: Pick<PortalData, "exams" | "subjects">, se
     "PRODID:-//dj3.top//Stage 3 Portal//AR",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
-    `X-WR-CALNAME:${escapeText(`امتحانات المد · الشعبة ${section}`)}`,
+    `X-WR-CALNAME:${escapeText(`امتحانات · الشعبة ${section}`)}`,
     "X-WR-TIMEZONE:Asia/Baghdad",
   ];
-  for (const exam of getFirstSemesterMidterms(data.exams, section)) {
-    if (exam.status === "cancelled" || !exam.startTime) continue;
-    const start = Date.parse(`${exam.date}T${exam.startTime}:00+03:00`);
-    if (!Number.isFinite(start)) continue;
+  for (const schedule of EXAM_SCHEDULES) for (const exam of getScheduleExams(data.exams, section, schedule)) {
+    if (exam.status === "cancelled" || !/^\d{4}-\d{2}-\d{2}$/.test(exam.date)) continue;
+    const timed = /^\d\d:\d\d$/.test(exam.startTime);
+    const start = timed ? Date.parse(`${exam.date}T${exam.startTime}:00+03:00`) : Number.NaN;
+    if (timed && !Number.isFinite(start)) continue;
     const subject = midtermSubjectLabel(exam, data.subjects.find(item => item.id === exam.subjectId)?.name);
     const details = [
-      `امتحان المد · الشعبة ${section}`,
+      `${schedule.single} · الشعبة ${section}`,
       exam.room ? `القاعة: ${exam.room}` : "",
       exam.status === "provisional" ? "الموعد غير نهائي — تابع البوابة." : "",
-      "الوقت المسجّل هو وقت بدء الامتحان.",
+      timed ? "الوقت المسجّل هو وقت بدء الامتحان." : "وقت البدء يُعلن لاحقاً — تابع البوابة.",
     ].filter(Boolean).join("\n");
+    // Without a start time the exam is an all-day event on its date.
+    const day = exam.date.replace(/-/g, "");
+    const nextDay = new Date(Date.parse(exam.date + "T00:00:00Z") + DAY_MS).toISOString().slice(0, 10).replace(/-/g, "");
     lines.push(
       "BEGIN:VEVENT",
       `UID:${exam.id}-${section}@dj3.top`,
       `DTSTAMP:${stamp}`,
-      `DTSTART:${utcStamp(start)}`,
-      `DTEND:${utcStamp(start + 60 * 60 * 1000)}`,
-      `SUMMARY:${escapeText(`امتحان المد: ${subject}`)}`,
+      ...(timed ? [`DTSTART:${utcStamp(start)}`, `DTEND:${utcStamp(start + 60 * 60 * 1000)}`] : [`DTSTART;VALUE=DATE:${day}`, `DTEND;VALUE=DATE:${nextDay}`]),
+      `SUMMARY:${escapeText(`${schedule.single}: ${subject}`)}`,
       `DESCRIPTION:${escapeText(details)}`,
       ...(exam.room ? [`LOCATION:${escapeText(exam.room)}`] : []),
-      `URL:${baseUrl}/exams?tab=midterms#exam-${encodeURIComponent(exam.id)}`,
+      `URL:${baseUrl}${schedule.path}#exam-${encodeURIComponent(exam.id)}`,
       // 21:00 Baghdad the evening before, and one hour before the start.
       "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${escapeText(`باچر امتحان ${subject}`)}`,
       `TRIGGER;VALUE=DATE-TIME:${utcStamp(Date.parse(`${exam.date}T00:00:00+03:00`) - 3 * 60 * 60 * 1000)}`, "END:VALARM",
-      "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${escapeText(`امتحان ${subject} بعد ساعة`)}`, "TRIGGER:-PT1H", "END:VALARM",
+      ...(timed ? ["BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${escapeText(`امتحان ${subject} بعد ساعة`)}`, "TRIGGER:-PT1H", "END:VALARM"] : []),
       "END:VEVENT",
     );
   }

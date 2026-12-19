@@ -10,7 +10,7 @@ import {studentWeek} from "@/lib/student-week";
 import {midtermSubjectLabel} from "@/lib/midterms";
 import type {Exam, PortalData} from "@/lib/types";
 
-const LABELS = {assignment: "واجب", quiz: "كويز", midterm: "امتحان المد", exam: "امتحان", schedule: "الجدول"};
+const LABELS = {assignment: "واجب", quiz: "كويز", midterm: "امتحان المد", final: "امتحان نهائي", exam: "امتحان", schedule: "الجدول"};
 const STATUS: Record<string, string> = {
   cancelled: "ملغى", moved: "موعد منقول", extra: "محاضرة إضافية",
   provisional: "مبدئي", confirmed: "مؤكد", closed: "منتهٍ",
@@ -24,8 +24,8 @@ const asDate = (day: string) => new Date(day + "T12:00:00Z");
 function subjectLabel(data: PortalData, item: {kind: string; title: string; subjectId: string}): string {
   if (!item.subjectId) return "";
   const name = getSubject(data, item.subjectId)?.name;
-  const label = item.kind === "midterm"
-    ? midtermSubjectLabel({subjectId: item.subjectId, title: item.title} as Exam, name)
+  const label = item.kind === "midterm" || item.kind === "final"
+    ? midtermSubjectLabel({subjectId: item.subjectId, title: item.title, type: item.kind === "final" ? "Final" : "Midterm"} as Exam, name)
     : name || item.subjectId;
   return label === item.title ? "" : label;
 }

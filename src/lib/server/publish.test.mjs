@@ -220,6 +220,45 @@ test("stage-three midterms import once and retain owner scheduling edits for eve
   }
 });
 
+test("stage-three finals import once for every section with no start time yet", async () => {
+  const pool = await makeDb();
+  const {SEED} = await import("../seed.ts");
+  const {getPublicContent} = await import("./public.ts");
+  const {mapPublicContent} = await import("../public-map.ts");
+  const migration = readFileSync(path.join(root, "database/portal-finals-2026-2027.sql"), "utf8");
+  const owner = {id: 1, role: "super_admin"};
+  try {
+    for (const {id, name} of SEED.subjects) {
+      await pool.query("INSERT INTO portal_subjects (id, name) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING", [id, name]);
+    }
+    await pool.query("INSERT INTO portal_admins (id,email,password_hash,role) VALUES ($1,'owner@x','test','super_admin')", [owner.id]);
+    await pool.query(migration);
+    await pool.query(migration);
+    for (const section of ["A", "B", "C", "F"]) {
+      const exams = mapPublicContent((await getPublicContent("exams", section)).content).exams;
+      assert.deepEqual(exams.map(exam => exam.date).sort(),
+        ["2027-01-05", "2027-01-05", "2027-01-10", "2027-01-10", "2027-01-12", "2027-01-14", "2027-01-17"]);
+      assert.equal(new Set(exams.map(exam => exam.subjectId)).size, 7);
+      for (const exam of exams) {
+        assert.equal(exam.type, "Final");
+        assert.equal(exam.scheduleId, "final-2026-2027-semester-1");
+        assert.equal(exam.startTime, "");
+        assert.equal(exam.status, "confirmed");
+      }
+    }
+    // Adding the start time later is not flagged as a changed appointment.
+    const row = await qOne("SELECT * FROM portal_exams WHERE id='final-2026-2027-semester-1-optoelectronics'");
+    await withTx(tx => applyContentUpsert(tx, owner, "exams", {...row, start_time: "09:00"}));
+    const timed = await qOne("SELECT * FROM portal_exams WHERE id=$1", [row.id]);
+    assert.equal(timed.start_time, "09:00");
+    assert.equal(timed.schedule_updated_at, null);
+    await withTx(tx => applyContentUpsert(tx, owner, "exams", {...timed, start_time: "10:00"}));
+    assert.notEqual((await qOne("SELECT schedule_updated_at FROM portal_exams WHERE id=$1", [row.id])).schedule_updated_at, null);
+  } finally {
+    await pool.end();
+  }
+});
+
 // ---------- content management services (ownership, archive, replace, delete) ----------
 test("manage: owner can edit/archive/delete own announcement; other rep cannot", async () => {
   const {updateAnnouncementOwn, archiveContent, deleteOwnContent, listOwnContent} = await import("./publish.ts");

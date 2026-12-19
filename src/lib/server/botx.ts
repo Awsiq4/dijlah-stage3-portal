@@ -271,7 +271,7 @@ export async function handleStudentCallback(chatId: number, userId: number, data
     const text = [
       exams.length ? "📝 <b>الامتحانات</b>\n" + exams.map(e => {
         const countdown = midtermCountdown({date: String(e.date), startTime: String(e.start_time || "")}, new Date());
-        const kind = e.type === "Midterm" ? "امتحان المد" : String(e.type || "امتحان");
+        const kind = e.type === "Midterm" ? "امتحان المد" : e.type === "Final" ? "امتحان نهائي" : String(e.type || "امتحان");
         return `• <b>${escapeHtml(String(e.subject_name || e.title))}</b> — ${escapeHtml(kind)}\n   ${escapeHtml(formatMidtermDate(String(e.date)))}${e.start_time ? " · " + e.start_time : ""}${e.room ? " · " + escapeHtml(String(e.room)) : ""}${countdown ? ` · <i>${escapeHtml(countdown)}</i>` : ""}`;
       }).join("\n") : "",
       asg.length ? "📄 <b>الواجبات</b>\n" + asg.map(a => `• ${escapeHtml(String(a.title))} — حتى ${assignmentDisplayDay(a.due_at)}`).join("\n") : "",

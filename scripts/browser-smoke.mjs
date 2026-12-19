@@ -36,7 +36,7 @@ after(async () => {
   if (server?.pid) { try { process.kill(-server.pid, "SIGTERM"); } catch { /* already stopped */ } }
 });
 
-async function openPage({dark = false, lastVisit = null} = {}) {
+async function openPage({dark = false, lastVisit = null, now = NOW} = {}) {
   // Service workers would bypass request routing, so they are blocked here.
   const context = await browser.newContext({viewport: {width: 390, height: 844}, serviceWorkers: "block"});
   await context.addInitScript(({dark, lastVisit}) => {
@@ -51,7 +51,7 @@ async function openPage({dark = false, lastVisit = null} = {}) {
   });
   await context.route("**/api/session", route => route.fulfill({json: {authenticated: false}}));
   const page = await context.newPage();
-  await page.clock.setFixedTime(NOW);
+  await page.clock.setFixedTime(now);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
@@ -92,10 +92,33 @@ test("this week: all of the week's midterms, past ones marked finished", async (
 test("exams: midterm tab lists the schedule and offers the calendar file", async () => {
   const {page, context, errors} = await openPage();
   await visit(page, "/exams?tab=midterms");
-  assert.equal(await page.locator("table tbody tr").count(), 7);
+  assert.equal(await page.locator("ol a[id^=exam-]").count(), 7);
   await page.getByRole("button", {name: /أضف للتقويم/}).click();
   assert.match(await page.getByRole("link", {name: /اشتراك \(آيفون وماك\)/}).getAttribute("href"), /^webcal:\/\/.+\/api\/public\/calendar\?section=A$/);
   assert.equal(await page.getByRole("link", {name: /تنزيل الملف/}).getAttribute("href"), "/api/public/calendar?section=A");
+  assert.ok(await noOverflow(page));
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("exams: finals tab lists the final timetable, the holiday and the original PDF", async () => {
+  const {page, context, errors} = await openPage({now: new Date("2026-12-19T09:00:00Z")});
+  await visit(page, "/exams?tab=finals");
+  assert.equal(await page.locator("ol a[id^=exam-]").count(), 7);
+  const text = await mainText(page);
+  assert.match(text, /جدول الامتحانات النهائية/);
+  assert.match(text, /التحليلات الهندسية والعددية/);
+  assert.match(text, /عطلة عيد الجيش/);
+  assert.match(text, /يُعلن لاحقاً/);
+  assert.match(text, /باقي ٧ من ٧ امتحانات/);
+  assert.equal(await page.locator("ol [class*=nearest] a[id^=exam-]").count(), 2, "both exams on 5 January are the nearest");
+  assert.match(text, /استراحة 3 أيام/);
+  assert.equal(await page.getByRole("link", {name: /عرض الجدول الأصلي/}).getAttribute("href"), "/exams/final/original");
+  await visit(page, "/");
+  const card = (await page.locator(".midterm-home").innerText()).replace(/\s+/g, " ");
+  assert.match(card, /أقرب امتحان نهائي/);
+  assert.match(card, /الوقاية من الليزر/);
+  assert.match(card, /بعد 17 يوم/);
   assert.ok(await noOverflow(page));
   assert.deepEqual(errors, []);
   await context.close();
@@ -149,7 +172,7 @@ test("lectures added since the last visit are marked new, and stay marked on rel
 for (const dark of [false, true]) test(`accessibility: key pages have no axe violations (${dark ? "dark" : "light"})`, async () => {
   const {page, context} = await openPage({dark, lastVisit: Date.parse("2026-11-13T00:00:00Z")});
   const problems = [];
-  for (const path of ["/", "/subjects", "/subjects/quantum-mechanics", "/schedule", "/exams?tab=midterms", "/this-week", "/search?q=%D9%85%D9%8A%D9%83", "/more", "/announcements", "/support", "/saved", "/no-such-page"]) {
+  for (const path of ["/", "/subjects", "/subjects/quantum-mechanics", "/schedule", "/exams?tab=midterms", "/exams?tab=finals", "/this-week", "/search?q=%D9%85%D9%8A%D9%83", "/more", "/announcements", "/support", "/saved", "/no-such-page"]) {
     await page.goto(BASE + path);
     await page.waitForFunction(() => !document.querySelector(".portal-content-loading"), null, {timeout: 15000});
     await page.waitForTimeout(400); // let the theme transition finish before measuring contrast

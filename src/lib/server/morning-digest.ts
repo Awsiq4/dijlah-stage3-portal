@@ -31,7 +31,7 @@ export function digestBody(section: string, weekday: number, slots: readonly Dig
   if (!today.length && !examsToday.length) return null;
   const lines: string[] = [];
   for (const exam of examsToday) {
-    lines.push(`📝 ${exam.type === "Midterm" ? "امتحان المد" : "امتحان"}: ${exam.subject_name || exam.title}${exam.start_time ? ` · ${exam.start_time}` : ""}${exam.room ? ` · ${exam.room}` : ""}`);
+    lines.push(`📝 ${exam.type === "Midterm" ? "امتحان المد" : exam.type === "Final" ? "امتحان نهائي" : "امتحان"}: ${exam.subject_name || exam.title}${exam.start_time ? ` · ${exam.start_time}` : ""}${exam.room ? ` · ${exam.room}` : ""}`);
   }
   if (examsToday.length && today.length) lines.push("");
   for (const slot of today) {
@@ -82,7 +82,7 @@ export function weeklyBody(section: string, from: string, to: string, exams: rea
   if (!e.length && !a.length) return null;
   const day = (d: string) => shortDate.format(new Date(d + "T12:00:00Z"));
   const lines = [`الأسبوع ${day(from)} – ${day(to)} · الشعبة ${section}`];
-  if (e.length) lines.push("", "📝 الامتحانات:", ...e.map(x => `• ${day(x.date)}${x.start_time ? " · " + x.start_time : ""} — ${x.subject_name || x.title}${x.type === "Midterm" ? " (المد)" : ""}`));
+  if (e.length) lines.push("", "📝 الامتحانات:", ...e.map(x => `• ${day(x.date)}${x.start_time ? " · " + x.start_time : ""} — ${x.subject_name || x.title}${x.type === "Midterm" ? " (المد)" : x.type === "Final" ? " (نهائي)" : ""}`));
   if (a.length) lines.push("", "📄 تسليم الواجبات:", ...a.map(x => `• ${day(x.due_at.slice(0, 10))} — ${x.title}${x.subject_name ? " · " + x.subject_name : ""}`));
   return lines.join("\n");
 }

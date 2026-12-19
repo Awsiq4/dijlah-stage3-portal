@@ -336,7 +336,8 @@ export async function applyContentUpsert(
     }
     newPublication = !existing;
     examScheduleChanged = type === "exams" && Boolean(existing?.schedule_id) && !existing?.archived_at &&
-      (clean.date !== existing?.date || clean.start_time !== existing?.start_time);
+      // Filling in a start time the timetable left blank is not a change of plan.
+      (clean.date !== existing?.date || (Boolean(existing?.start_time) && clean.start_time !== existing?.start_time));
   }
   if (type === "announcements" || type === "lectures") {
     const prepared = await preparePublication(tx, admin, type, clean, hash, options);

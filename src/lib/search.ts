@@ -1,4 +1,6 @@
-import {formatMidtermDate} from "./midterms.ts";
+import {formatMidtermDate, scheduleOf} from "./midterms.ts";
+
+const examLabel = (type: string) => type === "Midterm" ? "امتحان المد" : type === "Final" ? "امتحان نهائي" : type;
 import type {PortalData, Section} from "./types";
 
 // Client-side search over the section's loaded content. Arabic text is
@@ -68,8 +70,8 @@ export function searchPortal(data: PortalData, section: Section, query: string, 
       add("assignment", assignment.id, assignment.title, subjectName(assignment.subjectId), assignment.instructions, `/assignments#assignment-${encodeURIComponent(assignment.id)}`);
   for (const exam of data.exams)
     if (exam.sections.includes(section))
-      add("exam", exam.id, exam.title, `${exam.type === "Midterm" ? "امتحان المد" : exam.type} · ${formatMidtermDate(exam.date)}`, `${exam.type} ${exam.type === "Midterm" ? "مد ميد" : ""}`,
-        `${exam.type === "Midterm" ? "/exams?tab=midterms" : "/exams"}#exam-${encodeURIComponent(exam.id)}`);
+      add("exam", exam.id, exam.title, `${examLabel(exam.type)} · ${formatMidtermDate(exam.date)}`, `${exam.type} ${exam.type === "Midterm" ? "مد ميد" : exam.type === "Final" ? "فاينل نهائي نهائية" : ""}`,
+        `${scheduleOf(exam)?.path || (exam.type === "Midterm" ? "/exams?tab=midterms" : exam.type === "Final" ? "/exams?tab=finals" : "/exams")}#exam-${encodeURIComponent(exam.id)}`);
 
   return results.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title, "ar")).slice(0, limit);
 }
