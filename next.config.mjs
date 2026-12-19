@@ -7,6 +7,7 @@ const config = {
       {source: "/lectures", destination: "/subjects", permanent: false},
       {source: "/questions", destination: "/subjects", permanent: false},
       {source: "/exams/midterm", destination: "/exams/midterm/original", permanent: false},
+      {source: "/exams/final", destination: "/exams/final/original", permanent: false},
     ];
   },
   async headers() {

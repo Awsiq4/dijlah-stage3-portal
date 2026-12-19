@@ -52,3 +52,18 @@ test("subscription calendar adds weekly lectures as recurring events", async () 
   const onlyExams = sectionCalendar({subjects: [], exams: [], schedule: [slot("s1", 2, "11:30", "13:55")]}, "A", now, "https://dj3.top", {lectures: false});
   assert.doesNotMatch(onlyExams, /BEGIN:VEVENT/);
 });
+
+test("final exams without an announced time become all-day events with an evening reminder", () => {
+  const ics = midtermCalendar({
+    subjects: [{id: "numerical-analysis", name: "التحليلات الهندسية والعددية"}],
+    exams: [midterm("f-num", "numerical-analysis", "2027-01-05", {type: "Final", scheduleId: "final-2026-2027-semester-1", startTime: ""})],
+  }, "A", new Date("2026-12-19T10:00:00Z"));
+  const unfolded = ics.replace(/\r\n /g, "");
+  assert.equal(unfolded.match(/BEGIN:VEVENT/g).length, 1);
+  assert.match(unfolded, /DTSTART;VALUE=DATE:20270105\r\nDTEND;VALUE=DATE:20270106/);
+  assert.match(unfolded, /SUMMARY:الامتحان النهائي: التحليلات الهندسية والعددية/);
+  assert.match(unfolded, /URL:https:\/\/dj3\.top\/exams\?tab=finals#exam-f-num/);
+  assert.match(unfolded, /TRIGGER;VALUE=DATE-TIME:20270104T180000Z/);
+  assert.doesNotMatch(unfolded, /TRIGGER:-PT1H/);
+  for (const line of ics.split("\r\n")) assert.ok(new TextEncoder().encode(line).length <= 75, line);
+});

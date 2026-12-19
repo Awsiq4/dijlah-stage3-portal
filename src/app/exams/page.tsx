@@ -11,15 +11,15 @@ import {usePortal} from "@/lib/storage";
 import {useDetailAnchor} from "@/lib/use-detail-anchor";
 import {useBaghdadDay} from "@/lib/use-baghdad-day";
 import {
+  EXAM_SCHEDULES,
   formatMidtermDate,
   formatMidtermTime,
   getClosestMidterm,
-  getFirstSemesterMidterms,
-  isFirstSemesterMidterm,
+  getScheduleExams,
+  isScheduledExam,
   MIDTERM_ACADEMIC_YEAR,
-  MIDTERM_PATH,
-  MIDTERM_TITLE,
   midtermSubjectLabel,
+  type UniversitySchedule,
 } from "@/lib/midterms";
 import type {Exam, PortalData, Section} from "@/lib/types";
 import styles from "./exams.module.css";
@@ -49,34 +49,38 @@ function ExamCards({exams, data}: {exams: Exam[]; data: PortalData}) {
   ))}</div>;
 }
 
-function MidtermSchedule({exams, data, section}: {exams: Exam[]; data: PortalData; section: Section}) {
+function ScheduleTable({schedule, exams, data, section}: {schedule: UniversitySchedule; exams: Exam[]; data: PortalData; section: Section}) {
   const today = useBaghdadDay();
   const closest = getClosestMidterm(exams, today);
   const firstTime = exams[0]?.startTime;
   const commonTime = firstTime && exams.every(exam => exam.startTime === firstTime) ? firstTime : "";
+  const noTimes = exams.every(exam => !exam.startTime);
   const allSections = exams.length > 0 && exams.every(exam => SECTIONS.every(section => exam.sections.includes(section)));
   const showRooms = exams.some(exam => exam.room);
   const summary = [commonTime && formatMidtermTime(commonTime), allSections && "جميع الشعب"].filter(Boolean).join(" · ");
 
-  return <section className="panel" aria-labelledby="midterm-schedule-title" dir="rtl">
+  const titleId = `${schedule.tab}-schedule-title`;
+
+  return <section className="panel" aria-labelledby={titleId} dir="rtl">
     <div className="panel-heading">
       <div>
-        <h2 id="midterm-schedule-title">{MIDTERM_TITLE}</h2>
+        <h2 id={titleId}>{schedule.title}</h2>
         <p className="subtle small">{MIDTERM_ACADEMIC_YEAR}</p>
         {summary && <p className={styles.summary}>{summary}</p>}
       </div>
     </div>
-    {exams.length ? <table className={styles.schedule} role="table" aria-labelledby="midterm-schedule-title">
+    {exams.length ? <table className={styles.schedule} role="table" aria-labelledby={titleId}>
       <thead role="rowgroup">
         <tr role="row">
-          <th role="columnheader" scope="col">اليوم والتاريخ{commonTime ? "" : " والوقت"}</th>
+          <th role="columnheader" scope="col">اليوم والتاريخ{commonTime || noTimes ? "" : " والوقت"}</th>
           <th role="columnheader" scope="col">المادة</th>
           {showRooms && <th role="columnheader" scope="col">القاعة</th>}
         </tr>
       </thead>
       <tbody role="rowgroup">
         {exams.map(exam => {
-          const nearest = exam.id === closest?.id;
+          // Two exams can share the nearest day; both are highlighted.
+          const nearest = Boolean(closest) && exam.date === closest?.date && exam.status !== "cancelled";
           const subject = getSubject(data, exam.subjectId);
           const subjectLabel = midtermSubjectLabel(exam, subject?.name);
 
@@ -88,7 +92,7 @@ function MidtermSchedule({exams, data, section}: {exams: Exam[]; data: PortalDat
           >
             <td className={styles.date} role="cell">
               <time dateTime={exam.date}>{formatMidtermDate(exam.date)}</time>
-              {!commonTime && <span>{formatMidtermTime(exam.startTime)}</span>}
+              {!commonTime && !noTimes && <span>{formatMidtermTime(exam.startTime)}</span>}
               {exam.scheduleUpdatedAt && <Status>تم تحديث الموعد</Status>}
             </td>
             <td className={styles.subject} role="cell">
@@ -106,9 +110,11 @@ function MidtermSchedule({exams, data, section}: {exams: Exam[]; data: PortalDat
           </tr>;
         })}
       </tbody>
-    </table> : <Empty title="ماكو امتحانات مد منشورة حالياً" description="راح تظهر مواعيد امتحانات المد عند نشرها لشعبتك."/>}
+    </table> : <Empty title={`ماكو ${schedule.short} منشورة حالياً`} description={`راح تظهر مواعيد ${schedule.short} عند نشرها لشعبتك.`}/>}
+    {exams.length > 0 && schedule.notes.map(note => <p className={styles.note} key={note}>{note}</p>)}
+    {exams.length > 0 && noTimes && <p className={styles.note}>وقت بدء الامتحانات يُعلن لاحقاً.</p>}
     <div className={styles.footer}>
-      <Link className="action-button secondary" href="/exams/midterm/original">
+      <Link className="action-button secondary" href={schedule.originalPath}>
         <FileText size={16} aria-hidden="true"/> عرض الجدول الأصلي
       </Link>
       {exams.some(exam => exam.status !== "cancelled") && <CalendarSubscribe section={section}/>}
@@ -118,24 +124,25 @@ function MidtermSchedule({exams, data, section}: {exams: Exam[]; data: PortalDat
 
 function ExamsContent() {
   const {data, section} = usePortal();
-  const midtermsTab = useSearchParams().get("tab") === "midterms";
-  useDetailAnchor(data.exams, undefined, midtermsTab ? "midterms" : "quizzes");
+  const tab = useSearchParams().get("tab");
+  const active = EXAM_SCHEDULES.find(schedule => schedule.tab === tab);
+  useDetailAnchor(data.exams, undefined, active?.tab || "quizzes");
   const otherExams = data.exams
-    .filter(exam => exam.sections.includes(section) && !isFirstSemesterMidterm(exam))
+    .filter(exam => exam.sections.includes(section) && !isScheduledExam(exam))
     .sort((a, b) => a.date.localeCompare(b.date));
 
   return <>
     <PageHeading title="الامتحانات والكويزات" description={`مواعيد وتفاصيل امتحانات الشعبة ${section}`}/>
     <nav className={`tabs ${styles.navigation}`} aria-label="أقسام الامتحانات">
-      <Link className={`tab-link ${styles.tab}`} href="/exams" scroll={false} aria-current={!midtermsTab ? "page" : undefined}>
+      <Link className={`tab-link ${styles.tab}`} href="/exams" scroll={false} aria-current={!active ? "page" : undefined}>
         الكويزات
       </Link>
-      <Link className={`tab-link ${styles.tab}`} href={MIDTERM_PATH} scroll={false} aria-current={midtermsTab ? "page" : undefined}>
-        امتحانات المد
-      </Link>
+      {EXAM_SCHEDULES.map(schedule => <Link className={`tab-link ${styles.tab}`} href={schedule.path} key={schedule.id} scroll={false} aria-current={active === schedule ? "page" : undefined}>
+        {schedule.short}
+      </Link>)}
     </nav>
-    {midtermsTab
-      ? <MidtermSchedule data={data} exams={getFirstSemesterMidterms(data.exams, section)} section={section}/>
+    {active
+      ? <ScheduleTable data={data} exams={getScheduleExams(data.exams, section, active)} schedule={active} section={section}/>
       : otherExams.length
         ? <ExamCards exams={otherExams} data={data}/>
         : <Empty title="ماكو كوزات أو امتحانات منشورة حالياً" description="راح تظهر مواعيد الكوزات وجداول الامتحانات لشعبتك عند إعلانها."/>

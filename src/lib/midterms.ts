@@ -13,6 +13,59 @@ const examTime = new Intl.DateTimeFormat("ar-IQ", {
   timeZone: baghdad, hour: "numeric", minute: "2-digit", hour12: true, dayPeriod: "long",
 });
 
+export const FINAL_SCHEDULE_ID = "final-2026-2027-semester-1";
+export const FINAL_PATH = "/exams?tab=finals";
+
+// University-wide exam timetables published by the owner. Each one gets its own
+// tab on /exams, a home card, calendar events and its original PDF.
+export type UniversitySchedule = {
+  id: string;
+  type: "Midterm" | "Final";
+  tab: "midterms" | "finals";
+  path: string;
+  title: string;
+  short: string;       // "امتحانات المد"
+  single: string;      // "امتحان المد"
+  originalPath: string;
+  notes: readonly string[];
+};
+
+export const EXAM_SCHEDULES: readonly UniversitySchedule[] = [
+  {
+    id: MIDTERM_SCHEDULE_ID, type: "Midterm", tab: "midterms", path: MIDTERM_PATH,
+    title: MIDTERM_TITLE, short: "امتحانات المد", single: "امتحان المد",
+    originalPath: "/exams/midterm/original", notes: [],
+  },
+  {
+    id: FINAL_SCHEDULE_ID, type: "Final", tab: "finals", path: FINAL_PATH,
+    title: "جدول الامتحانات النهائية – الفصل الأول (الدور الأول)", short: "الامتحانات النهائية", single: "الامتحان النهائي",
+    originalPath: "/exams/final/original", notes: ["الأربعاء ٦ كانون الثاني عطلة عيد الجيش."],
+  },
+];
+
+export function scheduleOf(exam: Pick<Exam, "type" | "scheduleId">): UniversitySchedule | undefined {
+  return EXAM_SCHEDULES.find(schedule => exam.type === schedule.type && exam.scheduleId === schedule.id);
+}
+
+export function isScheduledExam(exam: Exam): boolean {
+  return Boolean(scheduleOf(exam));
+}
+
+export function getScheduleExams(exams: readonly Exam[], section: Section, schedule: UniversitySchedule): Exam[] {
+  return exams.filter(exam => scheduleOf(exam) === schedule && exam.sections.includes(section))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
+}
+
+// The nearest upcoming exam across every published timetable, with its schedule.
+export function getClosestScheduledExam(exams: readonly Exam[], section: Section, today = baghdadToday()): {exam: Exam; schedule: UniversitySchedule} | undefined {
+  let best: {exam: Exam; schedule: UniversitySchedule} | undefined;
+  for (const schedule of EXAM_SCHEDULES) {
+    const exam = getClosestMidterm(getScheduleExams(exams, section, schedule), today);
+    if (exam && (!best || exam.date.localeCompare(best.exam.date) < 0)) best = {exam, schedule};
+  }
+  return best;
+}
+
 export function isFirstSemesterMidterm(exam: Exam): boolean {
   return exam.type === "Midterm" && exam.scheduleId === MIDTERM_SCHEDULE_ID;
 }
@@ -36,7 +89,7 @@ export function formatMidtermTime(time: string): string {
 }
 
 export function midtermSubjectLabel(exam: Exam, subjectName?: string): string {
-  if (exam.subjectId === "numerical-analysis" && subjectName === "التحليلات الهندسية والعددية") {
+  if (exam.type === "Midterm" && exam.subjectId === "numerical-analysis" && subjectName === "التحليلات الهندسية والعددية") {
     return "التحليلات العددية";
   }
   return subjectName || exam.title || "مادة غير محددة";

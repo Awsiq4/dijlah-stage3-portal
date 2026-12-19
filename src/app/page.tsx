@@ -3,7 +3,7 @@ import Link from "next/link";
 import Image from "next/image";
 import {ArrowUpLeft,BookOpen,CalendarDays,ClipboardList,Megaphone,MessageSquareText,UploadCloud} from "lucide-react";
 import {usePortal} from "@/lib/storage";
-import {formatMidtermDate,formatMidtermTime,getClosestMidterm,getFirstSemesterMidterms,isFirstSemesterMidterm,midtermSubjectLabel,MIDTERM_PATH} from "@/lib/midterms";
+import {formatMidtermDate,formatMidtermTime,getClosestScheduledExam,isScheduledExam,midtermSubjectLabel} from "@/lib/midterms";
 import {useBaghdadDay} from "@/lib/use-baghdad-day";
 import {DAYS,formatDate,getSubject} from "@/lib/seed";
 import HeroArt from "@/components/HeroArt";
@@ -18,24 +18,24 @@ export default function Home(){
  const day=new Date(today+"T00:00:00Z").getUTCDay();
  const slots=data.schedule.filter(s=>s.section===section&&s.day===day).sort((a,b)=>a.start.localeCompare(b.start));
  const announcements=data.announcements.filter(a=>a.scope==="general"||a.section==="all"||a.section===section).sort((a,b)=>Number(b.pinned)-Number(a.pinned)||b.publishedAt.localeCompare(a.publishedAt)).slice(0,3);
- const exams=data.exams.filter(e=>!isFirstSemesterMidterm(e)&&e.sections.includes(section)&&e.status!=="cancelled"&&e.date>=today).sort((a,b)=>a.date.localeCompare(b.date));
- const midterm=getClosestMidterm(getFirstSemesterMidterms(data.exams,section),today);
+ const exams=data.exams.filter(e=>!isScheduledExam(e)&&e.sections.includes(section)&&e.status!=="cancelled"&&e.date>=today).sort((a,b)=>a.date.localeCompare(b.date));
+ const next=getClosestScheduledExam(data.exams,section,today),midterm=next?.exam;
  const assignments=data.assignments.filter(a=>a.sections.includes(section)&&a.status==="active").sort((a,b)=>a.dueAt.localeCompare(b.dueAt)).slice(0,3);
  const lectures=[...data.lectures].filter(l=>l.status==="published").sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).slice(0,3);
  return <><div className="hero"><HeroArt/><div><Badge>السنة الدراسية 2026–2027</Badge><h1>المرحلة الثالثة بمكان واحد!</h1><p>المحاضرات والجداول والتبليغات والواجبات والمزيد ..</p><Link className="hero-button" href="/announcements">تصفّح التبليغات <ArrowUpLeft size={18}/></Link></div><div className="hero-decor"><Image className="hero-logo" src="/images/university-mark.png" width={64} height={64} alt="شعار جامعة دجلة" priority/><span>III</span></div></div>
  <PageHeading level={2} title="الرئيسية" description={`${DAYS[day]} · الشعبة ${section} · المرحلة الثالثة`}/>
  <div className="stats"><Link href="/subjects" className="stat"><BookOpen size={21}/><span>المواد الدراسية</span><strong>{data.subjects.length}</strong></Link><Link href="/announcements" className="stat"><MessageSquareText size={21}/><span>التبليغات</span><strong>{data.announcements.length}</strong></Link><Link href="/schedule" className="stat"><CalendarDays size={21}/><span>محاضرات اليوم</span><strong>{slots.length}</strong></Link><Link href="/assignments" className="stat"><ClipboardList size={21}/><span>واجبات نشطة</span><strong>{assignments.length}</strong></Link></div>
  <div className="two-col"><div className="stack"><SectionCard title="محاضرات اليوم" href="/schedule" subtitle={`جدول يوم ${DAYS[day]} · الشعبة ${section}`}>{slots.length?slots.map(x=><div className="list-row" key={x.id}><div className="time-box">{x.start}<small>{x.end}</small></div><div className="grow"><strong>{getSubject(data,x.subjectId)?.name||"مادة غير محددة"}</strong><div className="subtle small">{x.room||"القاعة غير محددة"} · {x.kind==="practical"?"عملي":"نظري"}</div></div>{x.status!=="normal"&&<Status tone="warning">{x.status==="cancelled"?"ملغاة":"تغيير"}</Status>}</div>):<Empty description="لا محاضرات لهذا اليوم حسب جدول 2026-2027 المصحّح (الاثنين استراحة، ولا دوام الخميس والجمعة)."/>}</SectionCard>
- {midterm&&<SectionCard title="امتحانات المد · الفصل الأول">
+ {next&&midterm&&<SectionCard title={`${next.schedule.short} · الفصل الأول`}>
   <div className="panel-body midterm-home">
    <div>
-    <p className="subtle small midterm-home-label">أقرب امتحان مد <MidtermCountdown exam={midterm}/></p>
+    <p className="subtle small midterm-home-label">{next.schedule.type==="Final"?"أقرب امتحان نهائي":"أقرب امتحان مد"} <MidtermCountdown exam={midterm}/></p>
     <strong>{midtermSubjectLabel(midterm,getSubject(data,midterm.subjectId)?.name)}</strong>
-    <p><time dateTime={`${midterm.date}T${midterm.startTime}:00+03:00`}>{formatMidtermDate(midterm.date)} · {formatMidtermTime(midterm.startTime)}</time></p>
+    <p><time dateTime={midterm.startTime?`${midterm.date}T${midterm.startTime}:00+03:00`:midterm.date}>{formatMidtermDate(midterm.date)}{midterm.startTime?" · "+formatMidtermTime(midterm.startTime):""}</time></p>
     {midterm.room&&<p className="subtle small">القاعة · {midterm.room}</p>}
     {midterm.scheduleUpdatedAt&&<Status tone="info">تم تحديث الموعد</Status>}
    </div>
-   <Link className="action-button secondary" href={MIDTERM_PATH}>عرض جدول المد كاملًا <ArrowUpLeft size={16}/></Link>
+   <Link className="action-button secondary" href={next.schedule.path}>{next.schedule.type==="Final"?"عرض الجدول النهائي كاملًا":"عرض جدول المد كاملًا"} <ArrowUpLeft size={16}/></Link>
   </div>
  </SectionCard>}
  </div>

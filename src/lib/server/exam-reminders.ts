@@ -43,7 +43,7 @@ export function reminderEvents(exams: readonly ReminderExamRow[], date: string):
     if (!sections.length) continue;
     const noon = new Date(`${exam.date}T12:00:00+03:00`);
     const time = exam.start_time ? clock.format(new Date(`${exam.date}T${exam.start_time}:00+03:00`)) : "الوقت غير محدد";
-    const midterm = exam.type === "Midterm";
+    const tab = exam.type === "Midterm" ? "?tab=midterms" : exam.type === "Final" ? "?tab=finals" : "";
     const body = [
       `📅 باچر ${weekday.format(noon)} · ${time}`,
       exam.room ? `📍 القاعة: ${exam.room}` : "",
@@ -53,7 +53,7 @@ export function reminderEvents(exams: readonly ReminderExamRow[], date: string):
       type: "exam" as const,
       title: exam.title,
       body,
-      url: `${midterm ? "/exams?tab=midterms" : "/exams"}#exam-${encodeURIComponent(exam.id)}`,
+      url: `/exams${tab}#exam-${encodeURIComponent(exam.id)}`,
       subject_id: exam.subject_id || null,
       priority: "reminder",
       version: `${exam.date}-${exam.start_time || "na"}`,
