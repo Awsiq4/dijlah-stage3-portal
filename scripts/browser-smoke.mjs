@@ -101,24 +101,25 @@ test("exams: midterm tab lists the schedule and offers the calendar file", async
   await context.close();
 });
 
-test("exams: finals tab lists the final timetable, the holiday and the original PDF", async () => {
+test("exams: finals tab lists the final timetable, its instructions and the original PDF", async () => {
   const {page, context, errors} = await openPage({now: new Date("2026-12-19T09:00:00Z")});
   await visit(page, "/exams?tab=finals");
   assert.equal(await page.locator("ol a[id^=exam-]").count(), 7);
   const text = await mainText(page);
   assert.match(text, /جدول الامتحانات النهائية/);
   assert.match(text, /التحليلات الهندسية والعددية/);
-  assert.match(text, /عطلة عيد الجيش/);
-  assert.match(text, /يُعلن لاحقاً/);
+  assert.match(text, /١٠:٣٠/);
+  assert.match(text, /مدة الامتحان ٣ ساعات/);
+  assert.match(text, /تعليمات الامتحان/);
   assert.match(text, /باقي ٧ من ٧ امتحانات/);
-  assert.equal(await page.locator("ol [class*=nearest] a[id^=exam-]").count(), 2, "both exams on 5 January are the nearest");
-  assert.match(text, /استراحة 3 أيام/);
+  assert.equal(await page.locator("ol [class*=nearest] a[id^=exam-]").count(), 2, "both exams on 7 January are the nearest");
+  assert.match(text, /استراحة يومين/);
   assert.equal(await page.getByRole("link", {name: /عرض الجدول الأصلي/}).getAttribute("href"), "/exams/final/original");
   await visit(page, "/");
   const card = (await page.locator(".midterm-home").innerText()).replace(/\s+/g, " ");
   assert.match(card, /أقرب امتحان نهائي/);
-  assert.match(card, /الوقاية من الليزر/);
-  assert.match(card, /بعد 17 يوم/);
+  assert.match(card, /تطبيقات الليزر الصناعية/);
+  assert.match(card, /بعد 19 يوم/);
   assert.ok(await noOverflow(page));
   assert.deepEqual(errors, []);
   await context.close();

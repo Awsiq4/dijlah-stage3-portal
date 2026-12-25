@@ -109,6 +109,7 @@ function ScheduleTable({schedule, exams, data, section}: {schedule: UniversitySc
         <li><strong>{exams.length.toLocaleString("ar-IQ")}</strong> امتحانات</li>
         {span && <li>{span}</li>}
         <li>{commonTime ? formatMidtermTime(commonTime) : noTimes ? "الوقت يُعلن لاحقاً" : "أوقات مختلفة"}</li>
+        {schedule.duration && <li>{schedule.duration}</li>}
         {allSections && <li>جميع الشعب</li>}
       </ul>}
       {exams.length > 0 && <p className={styles.progress}>{remaining ? `باقي ${remaining.toLocaleString("ar-IQ")} من ${exams.length.toLocaleString("ar-IQ")} امتحانات` : "خلصت امتحانات هذا الجدول 🎉"}</p>}
@@ -150,6 +151,10 @@ function ScheduleTable({schedule, exams, data, section}: {schedule: UniversitySc
         </li>;
       })}
     </ol> : <Empty title={`ماكو ${schedule.short} منشورة حالياً`} description={`راح تظهر مواعيد ${schedule.short} عند نشرها لشعبتك.`}/>}
+    {exams.length > 0 && schedule.rules.length > 0 && <details className={styles.rules}>
+      <summary>تعليمات الامتحان</summary>
+      <ol>{schedule.rules.map(rule => <li key={rule}>{rule}</li>)}</ol>
+    </details>}
     <div className={styles.footer}>
       <Link className="action-button secondary" href={schedule.originalPath}>
         <FileText size={16} aria-hidden="true"/> عرض الجدول الأصلي
