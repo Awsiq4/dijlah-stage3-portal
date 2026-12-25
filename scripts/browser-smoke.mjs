@@ -112,13 +112,14 @@ test("exams: finals tab lists the final timetable, its instructions and the orig
   assert.match(text, /مدة الامتحان ٣ ساعات/);
   assert.match(text, /تعليمات الامتحان/);
   assert.match(text, /باقي ٧ من ٧ امتحانات/);
-  assert.equal(await page.locator("ol [class*=nearest] a[id^=exam-]").count(), 2, "both exams on 7 January are the nearest");
+  assert.equal(await page.locator("ol [class*=nearest] a[id^=exam-]").count(), 1, "only the 7 January exam is the nearest");
   assert.match(text, /استراحة يومين/);
+  assert.match(text, /تطبيقات الليزر الصناعية/);
   assert.equal(await page.getByRole("link", {name: /عرض الجدول الأصلي/}).getAttribute("href"), "/exams/final/original");
   await visit(page, "/");
   const card = (await page.locator(".midterm-home").innerText()).replace(/\s+/g, " ");
   assert.match(card, /أقرب امتحان نهائي/);
-  assert.match(card, /تطبيقات الليزر الصناعية/);
+  assert.match(card, /الأنظمة التسلسلية الرقمية/);
   assert.match(card, /بعد 19 يوم/);
   assert.ok(await noOverflow(page));
   assert.deepEqual(errors, []);

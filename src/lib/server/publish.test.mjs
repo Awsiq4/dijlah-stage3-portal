@@ -220,7 +220,7 @@ test("stage-three midterms import once and retain owner scheduling edits for eve
   }
 });
 
-test("stage-three finals import once for every section at 10:30 and keep owner edits", async () => {
+test("stage-three finals import once for every section at 10:30 and re-apply the timetable", async () => {
   const pool = await makeDb();
   const {SEED} = await import("../seed.ts");
   const {getPublicContent} = await import("./public.ts");
@@ -237,7 +237,7 @@ test("stage-three finals import once for every section at 10:30 and keep owner e
     for (const section of ["A", "B", "C", "F"]) {
       const exams = mapPublicContent((await getPublicContent("exams", section)).content).exams;
       assert.deepEqual(exams.map(exam => exam.date).sort(),
-        ["2027-01-07", "2027-01-07", "2027-01-10", "2027-01-10", "2027-01-12", "2027-01-14", "2027-01-17"]);
+        ["2027-01-07", "2027-01-10", "2027-01-10", "2027-01-12", "2027-01-14", "2027-01-17", "2027-01-19"]);
       assert.equal(new Set(exams.map(exam => exam.subjectId)).size, 7);
       for (const exam of exams) {
         assert.equal(exam.type, "Final");
@@ -246,14 +246,16 @@ test("stage-three finals import once for every section at 10:30 and keep owner e
         assert.equal(exam.status, "confirmed");
       }
     }
-    // A row left from the earlier draft (old date, no time) is corrected on re-run;
-    // a row the owner has edited keeps the owner's values.
-    await pool.query("UPDATE portal_exams SET date='2027-01-05', start_time='' WHERE id='final-2026-2027-semester-1-industrial-lasers'");
-    await pool.query("UPDATE portal_exams SET start_time='11:00' WHERE id='final-2026-2027-semester-1-quantum-mechanics'");
+    // Rows imported from an earlier version of the timetable are moved to the
+    // current dates and time when the import is run again.
+    await pool.query("UPDATE portal_exams SET date='2027-01-07', start_time='10:30' WHERE id='final-2026-2027-semester-1-industrial-lasers'");
+    await pool.query("UPDATE portal_exams SET date='2027-01-05', start_time='' WHERE id='final-2026-2027-semester-1-laser-safety'");
     await pool.query(migration);
-    const draft = await qOne("SELECT date, start_time FROM portal_exams WHERE id='final-2026-2027-semester-1-industrial-lasers'");
-    assert.deepEqual([draft.date, draft.start_time], ["2027-01-07", "10:30"]);
-    assert.equal((await qOne("SELECT start_time FROM portal_exams WHERE id='final-2026-2027-semester-1-quantum-mechanics'")).start_time, "11:00");
+    const moved = await qOne("SELECT date, start_time FROM portal_exams WHERE id='final-2026-2027-semester-1-industrial-lasers'");
+    assert.deepEqual([moved.date, moved.start_time], ["2027-01-19", "10:30"]);
+    const draft = await qOne("SELECT date, start_time FROM portal_exams WHERE id='final-2026-2027-semester-1-laser-safety'");
+    assert.deepEqual([draft.date, draft.start_time], ["2027-01-10", "10:30"]);
+    assert.equal((await qOne("SELECT COUNT(*)::int AS n FROM portal_exams WHERE schedule_id='final-2026-2027-semester-1'")).n, 7);
     // Filling in a blank start time is not flagged as a changed appointment; changing a set one is.
     await pool.query("UPDATE portal_exams SET start_time='' WHERE id='final-2026-2027-semester-1-optoelectronics'");
     const row = await qOne("SELECT * FROM portal_exams WHERE id='final-2026-2027-semester-1-optoelectronics'");
