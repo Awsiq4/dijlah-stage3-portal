@@ -28,18 +28,31 @@ export type UniversitySchedule = {
   single: string;      // "امتحان المد"
   originalPath: string;
   holidays: readonly {date: string; label: string}[];
+  duration?: string;
+  rules: readonly string[];
 };
 
 export const EXAM_SCHEDULES: readonly UniversitySchedule[] = [
   {
     id: MIDTERM_SCHEDULE_ID, type: "Midterm", tab: "midterms", path: MIDTERM_PATH,
     title: MIDTERM_TITLE, short: "امتحانات المد", single: "امتحان المد",
-    originalPath: "/exams/midterm/original", holidays: [],
+    originalPath: "/exams/midterm/original", holidays: [], rules: [],
   },
   {
     id: FINAL_SCHEDULE_ID, type: "Final", tab: "finals", path: FINAL_PATH,
     title: "جدول الامتحانات النهائية – الفصل الأول (الدور الأول)", short: "الامتحانات النهائية", single: "الامتحان النهائي",
-    originalPath: "/exams/final/original", holidays: [{date: "2027-01-06", label: "عطلة عيد الجيش"}],
+    originalPath: "/exams/final/original", holidays: [], duration: "مدة الامتحان ٣ ساعات",
+    // Instructions printed under the department's official timetable.
+    rules: [
+      "يبدأ الامتحان الساعة ١٠:٣٠ صباحاً ومدته ثلاث ساعات.",
+      "اطّلع على قوائم توزيع الطلبة على القاعات قبل بدء الامتحان.",
+      "لا يُسمح بأداء الامتحان بدون الهوية الجامعية.",
+      "يُعدّ الطالب راسباً لهذا العام في حال ثبوت الغش أو محاولة الغش.",
+      "الاستفسارات أثناء الامتحان توجَّه إلى رئيس القاعة حصراً.",
+      "يُمنع إدخال أي ملفات خاصة بالمادة، والموبايل والأجهزة الإلكترونية إلى القاعة.",
+      "إذا صادف يوم امتحان عطلة رسمية يتأجل الامتحان إلى موعد يُبلَّغ لاحقاً.",
+      "يؤدي الطالب امتحان التحميل مع المرحلة المحمّل منها وحسب توقيتات الجدول.",
+    ],
   },
 ];
 

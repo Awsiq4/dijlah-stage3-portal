@@ -303,3 +303,39 @@
     padding: 10px 15px 16px;
   }
 }
+
+.rules {
+  margin: 8px 16px 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface2);
+}
+
+.rules summary {
+  padding: 12px 14px;
+  font-size: .88rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.rules summary:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: var(--radius);
+}
+
+.rules ol {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0 34px 14px 16px;
+  color: var(--text);
+  font-size: .84rem;
+  line-height: 1.7;
+}
+
+@media (max-width: 640px) {
+  .rules {
+    margin-inline: 12px;
+  }
+}
